@@ -1,0 +1,428 @@
+import {
+  buildQueue,
+  goalsHash,
+  MoodMode,
+  Override,
+  QueueResult,
+  ScoreRecord,
+  Settings,
+  Video,
+} from '../core';
+import {
+  MissingApiKeyError,
+  OpenRouterClient,
+  runScoringJob,
+  ScoringRunProgress,
+} from './openrouter';
+import { ScoreStore } from './storage';
+import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
+
+export interface PrioritizerStatus {
+  videos: Video[];
+  scoredCount: number;
+  unscoredCount: number;
+  unscoredVideos: Video[];
+  pendingCount: number;
+  isScoring?: boolean;
+  rateLimited: boolean;
+  lastError?: string;
+  notOnWatchLater: boolean;
+  noGoalsConfigured: boolean;
+  missingApiKey: boolean;
+  settings: Settings;
+  hasApiKey: boolean;
+  maskedApiKey: string;
+  preview: QueueResult | null;
+  modelScores: Record<string, ScoreRecord>;
+  effectiveScores: Record<string, ScoreRecord>;
+  overrides: Record<string, Override>;
+}
+
+export interface TabMessenger {
+  sendToActiveTab(message: Record<string, unknown>): Promise<Record<string, unknown>>;
+  broadcastEvent(message: Record<string, unknown>): void;
+}
+
+export function maskApiKey(key: string): string {
+  const trimmed = key.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 8) return '••••••••';
+  return `${trimmed.slice(0, 6)}••••••••${trimmed.slice(-4)}`;
+}
+
+export function createChromeTabMessenger(): TabMessenger {
+  return {
+    async sendToActiveTab(message: Record<string, unknown>) {
+      const tabs = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      const activeTab = tabs[0];
+      if (!activeTab?.id) {
+        return {
+          ok: false,
+          notOnWatchLater: true,
+          error: 'No active browser tab found. Please open the YouTube Watch Later page.',
+        };
+      }
+      const url = activeTab.url ?? '';
+      if (url && !url.includes('youtube.com/playlist') && !url.includes('list=WL')) {
+        return {
+          ok: false,
+          notOnWatchLater: true,
+          error: 'Please open the YouTube Watch Later page (https://www.youtube.com/playlist?list=WL).',
+        };
+      }
+      try {
+        const res = await chrome.tabs.sendMessage(activeTab.id, message);
+        return (res as Record<string, unknown>) ?? { ok: false, error: 'Empty response from page' };
+      } catch {
+        return {
+          ok: false,
+          notOnWatchLater: true,
+          error: 'Please open or reload the YouTube Watch Later page (https://www.youtube.com/playlist?list=WL).',
+        };
+      }
+    },
+    broadcastEvent(message: Record<string, unknown>) {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        void chrome.runtime.sendMessage(message);
+      }
+    },
+  };
+}
+
+export class BackgroundOrchestrator {
+  private scoringAbortController: AbortController | null = null;
+
+  constructor(
+    private store: ScoreStore = new ScoreStore(),
+    private client: OpenRouterClient = new OpenRouterClient(),
+    private messenger: TabMessenger = createChromeTabMessenger()
+  ) {}
+
+  async setVideosForState(videos: Video[]): Promise<void> {
+    await this.store.saveVideos(videos);
+  }
+
+  async getStatusAndPreview(): Promise<PrioritizerStatus> {
+    const videos = await this.store.getVideos();
+    const runtimeState = await this.store.getRuntimeState();
+    const settings = await this.store.getSettings();
+    const apiKey = await this.store.getApiKey();
+    const currentHash = goalsHash(settings.goals);
+
+    const modelScores = await this.store.getValidScores(settings.goals);
+    const effectiveScores = await this.store.getEffectiveScores(settings.goals);
+    const overrides = await this.store.getAllOverrides();
+    const unscoredMap = await this.store.getUnscoredMap();
+    const pending = await this.store.getPendingVideos(
+      videos,
+      settings.goals
+    );
+
+    const videoIdSet = new Set(videos.map((v) => v.id));
+    const scoredCount = Object.keys(modelScores).filter((id) =>
+      videoIdSet.has(id)
+    ).length;
+
+    const unscoredVideos = videos.filter(
+      (v) => unscoredMap[v.id] === currentHash
+    );
+
+    const noGoalsConfigured = settings.goals.length === 0;
+    const preview =
+      noGoalsConfigured || videos.length === 0
+        ? null
+        : buildQueue(videos, effectiveScores, settings.goals, settings);
+
+    return {
+      videos,
+      scoredCount,
+      unscoredCount: unscoredVideos.length,
+      unscoredVideos,
+      pendingCount: pending.length,
+      isScoring: Boolean(runtimeState.isScoring),
+      rateLimited: Boolean(runtimeState.rateLimited),
+      lastError: runtimeState.lastError,
+      notOnWatchLater: Boolean(runtimeState.notOnWatchLater),
+      noGoalsConfigured,
+      missingApiKey: !apiKey,
+      settings,
+      hasApiKey: Boolean(apiKey),
+      maskedApiKey: maskApiKey(apiKey),
+      preview,
+      modelScores,
+      effectiveScores,
+      overrides,
+    };
+  }
+
+  async handleMessage(
+    message: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    const type = message.type as string;
+
+    switch (type) {
+      case 'GET_STATE': {
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'READ_LIST': {
+        await this.store.saveRuntimeState({ lastError: undefined });
+        const resp = await this.messenger.sendToActiveTab({
+          type: 'CONTENT_READ_LIST',
+        });
+        if (!resp.ok) {
+          const lastError =
+            (resp.error as string) ?? 'Failed to read Watch Later list.';
+          await this.store.saveRuntimeState({
+            notOnWatchLater: Boolean(resp.notOnWatchLater),
+            lastError,
+          });
+          const state = await this.getStatusAndPreview();
+          return { ok: false, error: lastError, state };
+        }
+        const videos = (resp.videos as Video[]) ?? [];
+        await this.store.saveVideos(videos);
+        await this.store.saveRuntimeState({
+          notOnWatchLater: false,
+          lastError: undefined,
+        });
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'SCORE_PENDING': {
+        const currentRuntime = await this.store.getRuntimeState();
+        if (currentRuntime.isScoring && this.scoringAbortController) {
+          const state = await this.getStatusAndPreview();
+          return { ok: true, state };
+        }
+        await this.store.saveRuntimeState({
+          lastError: undefined,
+          rateLimited: false,
+        });
+        const videos = await this.store.getVideos();
+        const settings = await this.store.getSettings();
+        if (settings.goals.length === 0) {
+          const lastError =
+            'Please add at least one goal in Options before scoring.';
+          await this.store.saveRuntimeState({ lastError });
+          const state = await this.getStatusAndPreview();
+          return { ok: false, error: lastError, state };
+        }
+
+        // Clear any previous unscored markers before an explicit user-triggered Score Pending run
+        // so videos that failed due to transient network/model issues can be scored.
+        await this.store.clearUnscored();
+
+        await this.store.saveRuntimeState({ isScoring: true });
+        this.messenger.broadcastEvent({
+          type: 'SCORING_PROGRESS_EVENT',
+          progress: { isScoring: true },
+        });
+
+        this.scoringAbortController = new AbortController();
+        const signal = this.scoringAbortController.signal;
+
+        try {
+          const res = await runScoringJob({
+            videos,
+            goals: settings.goals,
+            store: this.store,
+            client: this.client,
+            signal,
+            onProgress: (progress: ScoringRunProgress) => {
+              this.messenger.broadcastEvent({
+                type: 'SCORING_PROGRESS_EVENT',
+                progress,
+              });
+            },
+          });
+          const wasStopped = signal.aborted;
+          await this.store.saveRuntimeState({
+            isScoring: false,
+            rateLimited: res.rateLimited,
+            lastError: wasStopped ? 'Scoring stopped by user.' : res.error,
+          });
+          const state = await this.getStatusAndPreview();
+          this.messenger.broadcastEvent({
+            type: 'SCORING_PROGRESS_EVENT',
+            progress: {
+              isScoring: false,
+              error: wasStopped ? 'Scoring stopped by user.' : res.error,
+            },
+          });
+          return { ok: true, result: res, state };
+        } catch (err) {
+          let lastError: string;
+          if (signal.aborted) {
+            lastError = 'Scoring stopped by user.';
+          } else if (err instanceof MissingApiKeyError) {
+            lastError = err.message;
+          } else {
+            lastError = err instanceof Error ? err.message : String(err);
+          }
+          await this.store.saveRuntimeState({
+            isScoring: false,
+            lastError,
+          });
+          const state = await this.getStatusAndPreview();
+          this.messenger.broadcastEvent({
+            type: 'SCORING_PROGRESS_EVENT',
+            progress: { isScoring: false, error: lastError },
+          });
+          return { ok: false, error: lastError, state };
+        } finally {
+          this.scoringAbortController = null;
+        }
+      }
+
+      case 'STOP_SCORING': {
+        if (this.scoringAbortController) {
+          this.scoringAbortController.abort();
+          this.scoringAbortController = null;
+        }
+        await this.store.saveRuntimeState({
+          isScoring: false,
+          lastError: 'Scoring stopped by user.',
+        });
+        const state = await this.getStatusAndPreview();
+        this.messenger.broadcastEvent({
+          type: 'SCORING_PROGRESS_EVENT',
+          progress: { isScoring: false, error: 'Scoring stopped by user.' },
+        });
+        return { ok: true, state };
+      }
+
+      case 'BUILD_PREVIEW': {
+        const settings = await this.store.getSettings();
+        if (typeof message.mode === 'string') {
+          settings.mode = message.mode as MoodMode;
+          await this.store.saveSettings(settings);
+        }
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'SAVE_OVERRIDE': {
+        const videoId = message.videoId as string;
+        const override = (message.override as Override | null) ?? null;
+        await this.store.setOverride(videoId, override);
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'CLEAR_OVERRIDE': {
+        const videoId = message.videoId as string;
+        await this.store.setOverride(videoId, null);
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'SAVE_SETTINGS': {
+        const nextSettings = message.settings as Settings;
+        await this.store.saveSettings(nextSettings);
+        if (typeof message.newApiKey === 'string' && message.newApiKey.trim()) {
+          await this.store.setApiKey(message.newApiKey.trim());
+        }
+        await this.store.saveRuntimeState({
+          lastError: undefined,
+          rateLimited: false,
+        });
+        const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'TEST_API_KEY': {
+        const candidateRaw =
+          typeof message.apiKey === 'string' && message.apiKey.trim()
+            ? message.apiKey
+            : await this.store.getApiKey();
+        const key = candidateRaw.trim();
+        if (!key) {
+          return { ok: false, error: 'No API key configured.' };
+        }
+        try {
+          const r = await fetch('https://openrouter.ai/api/v1/key', {
+            method: 'GET',
+            credentials: 'omit',
+            headers: {
+              Authorization: `Bearer ${key}`,
+            },
+          });
+          const bodyText = await r.text();
+          if (!r.ok) {
+            return {
+              ok: false,
+              error: `OpenRouter rejected key (${maskApiKey(key)}, length ${key.length}) with HTTP ${r.status}: ${bodyText}`,
+            };
+          }
+          await this.store.saveRuntimeState({ lastError: undefined });
+          return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+
+      case 'APPLY_QUEUE': {
+        const stateBefore = await this.getStatusAndPreview();
+        if (!stateBefore.preview || stateBefore.preview.queue.length === 0) {
+          return {
+            ok: false,
+            error: 'No preview queue available to apply.',
+            state: stateBefore,
+          };
+        }
+
+        const queueVideoIds = stateBefore.preview.queue.map(
+          (item) => item.video.id
+        );
+        const resp = await this.messenger.sendToActiveTab({
+          type: 'CONTENT_APPLY_QUEUE',
+          queueVideoIds,
+          pacing: stateBefore.settings.pacing,
+        });
+
+        if (!resp.ok) {
+          const lastError = (resp.error as string) ?? 'Apply failed.';
+          await this.store.saveRuntimeState({ lastError });
+          const state = await this.getStatusAndPreview();
+          return { ok: false, error: lastError, state };
+        }
+
+        const applyResult = resp.result as ApplyResult;
+        if (applyResult.error) {
+          await this.store.saveRuntimeState({ lastError: applyResult.error });
+        }
+        const state = await this.getStatusAndPreview();
+        return { ok: true, applyResult, state };
+      }
+
+      case 'CANCEL_APPLY': {
+        await this.messenger.sendToActiveTab({
+          type: 'CONTENT_CANCEL_APPLY',
+        });
+        return { ok: true };
+      }
+
+      case 'APPLY_PROGRESS_EVENT': {
+        const progress = message.progress as ApplyProgressEvent;
+        this.messenger.broadcastEvent({
+          type: 'APPLY_PROGRESS_EVENT',
+          progress,
+        });
+        return { ok: true };
+      }
+
+      default:
+        return { ok: false, error: `Unknown message type: ${type}` };
+    }
+  }
+}
+

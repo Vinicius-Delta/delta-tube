@@ -1,0 +1,91 @@
+export type MoodMode = 'Focus' | 'Balanced' | 'Chill';
+
+export type ApplyPacing = 'Fast' | 'Moderate' | 'Slow';
+
+export interface Video {
+  id: string;
+  title: string;
+  channel: string;
+  /** Duration in seconds */
+  durationSeconds: number;
+  /** Best-effort description excerpt (empty string if unavailable) */
+  descriptionExcerpt: string;
+  /** 1-based position in the Watch Later list */
+  position: number;
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  description: string;
+  /** Raw weight; default equal weights e.g. 1 */
+  weight: number;
+}
+
+export interface ScoreRecord {
+  id: string;
+  theme: string;
+  /** Relevance score from 0 to 10 keyed by goal.id */
+  relevance: Record<string, number>;
+  /** Fun score from 0 to 10 */
+  fun: number;
+}
+
+export interface Override {
+  theme?: string;
+  fun?: number;
+  relevance?: Record<string, number>;
+}
+
+export interface Settings {
+  goals: Goal[];
+  mode: MoodMode;
+  k: number;
+  relevanceThreshold: number;
+  funThreshold: number;
+  batchSize: number;
+  pacing: ApplyPacing;
+  primaryModel: string;
+  fallbackModels: string[];
+}
+
+export type QueueLane = 'useful' | 'fun';
+
+export interface QueueItem {
+  position: number;
+  video: Video;
+  score: ScoreRecord;
+  lane: QueueLane;
+  /** Set when lane === 'useful', indicating which goal sub-lane picked this item */
+  goalId?: string;
+  /** Per-goal minutes credited for this item */
+  goalMinutesCredited: Record<string, number>;
+}
+
+export interface QueueResult {
+  queue: QueueItem[];
+  cleanup: Video[];
+  /** Number of items fewer than K (0 if queue.length === K) */
+  shortBy: number;
+  /** Total minutes credited per goal id across the queue */
+  goalMinutesTotal: Record<string, number>;
+}
+
+export const defaultSettings: Settings = {
+  goals: [],
+  mode: 'Balanced',
+  k: 25,
+  relevanceThreshold: 5,
+  funThreshold: 6,
+  batchSize: 20,
+  pacing: 'Moderate',
+  primaryModel: 'openrouter/free',
+  fallbackModels: [
+    'google/gemma-4-26b-a4b-it:free',
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'liquid/lfm-2.5-2.6b:free',
+  ],
+};
+

@@ -1,0 +1,502 @@
+import { describe, it, expect } from 'vitest';
+import {
+  buildQueue,
+  getMoodPattern,
+  getSlotLane,
+  Goal,
+  ScoreRecord,
+  Video,
+} from '../src/core';
+
+function makeVideo(
+  id: string,
+  durationMinutes = 10,
+  position = 1
+): Video {
+  return {
+    id,
+    title: `Video ${id}`,
+    channel: 'Channel',
+    durationSeconds: durationMinutes * 60,
+    descriptionExcerpt: '',
+    position,
+  };
+}
+
+const baseSettings = {
+  mode: 'Balanced' as const,
+  k: 25,
+  relevanceThreshold: 5,
+  funThreshold: 6,
+};
+
+describe('3.1 Lane eligibility', () => {
+  const goals: Goal[] = [
+    { id: 'g1', name: 'Rust', description: 'Rust', weight: 1 },
+  ];
+
+  it('Video eligible for both lanes can be picked by either and appears once', () => {
+    const videos = [makeVideo('v1', 10, 1)];
+    const scores: Record<string, ScoreRecord> = {
+      v1: { id: 'v1', theme: 'rust', relevance: { g1: 7 }, fun: 8 },
+    };
+
+    // In Balanced mode, slot 1 is useful -> v1 is picked there and not duplicated in slot 3 (fun)
+    const resUsefulFirst = buildQueue(videos, scores, goals, baseSettings);
+    expect(resUsefulFirst.queue).toHaveLength(1);
+    expect(resUsefulFirst.queue[0].video.id).toBe('v1');
+    expect(resUsefulFirst.queue[0].lane).toBe('useful');
+
+    // If another video fills slots 1 & 2, v1 is picked by slot 3 (fun) and appears once
+    const videos2 = [
+      makeVideo('u1', 10, 1),
+      makeVideo('u2', 10, 2),
+      makeVideo('v1', 10, 3),
+    ];
+    const scores2: Record<string, ScoreRecord> = {
+      u1: { id: 'u1', theme: 'go', relevance: { g1: 9 }, fun: 2 },
+      u2: { id: 'u2', theme: 'zig', relevance: { g1: 8 }, fun: 2 },
+      v1: { id: 'v1', theme: 'rust', relevance: { g1: 7 }, fun: 8 },
+    };
+    const resFunSlot = buildQueue(videos2, scores2, goals, baseSettings);
+    expect(resFunSlot.queue).toHaveLength(3);
+    expect(resFunSlot.queue[2].video.id).toBe('v1');
+    expect(resFunSlot.queue[2].lane).toBe('fun');
+  });
+
+  it('Video below both thresholds is not placed in the queue', () => {
+    const videos = [makeVideo('low', 10, 1)];
+    const scores: Record<string, ScoreRecord> = {
+      low: { id: 'low', theme: 'misc', relevance: { g1: 4 }, fun: 5 },
+    };
+    const res = buildQueue(videos, scores, goals, baseSettings);
+    expect(res.queue).toHaveLength(0);
+  });
+});
+
+describe('3.2 Mood-mode slot pattern', () => {
+  it('defines Focus = UUUF, Balanced = UUF, Chill = UFF', () => {
+    expect(getMoodPattern('Focus')).toEqual([
+      'useful',
+      'useful',
+      'useful',
+      'fun',
+    ]);
+    expect(getMoodPattern('Balanced')).toEqual(['useful', 'useful', 'fun']);
+    expect(getMoodPattern('Chill')).toEqual(['useful', 'fun', 'fun']);
+
+    expect([0, 1, 2, 3, 4, 5].map((i) => getSlotLane('Balanced', i))).toEqual([
+      'useful',
+      'useful',
+      'fun',
+      'useful',
+      'useful',
+      'fun',
+    ]);
+  });
+
+  it('Balanced yields U, U, F, U, U, F for six slots with ample candidates', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    ];
+    const videos: Video[] = [];
+    const scores: Record<string, ScoreRecord> = {};
+
+    for (let i = 1; i <= 6; i++) {
+      videos.push(makeVideo(`u${i}`, 10, i));
+      scores[`u${i}`] = {
+        id: `u${i}`,
+        theme: `utheme-${i}`,
+        relevance: { g1: 8 },
+        fun: 2,
+      };
+      videos.push(makeVideo(`f${i}`, 10, 10 + i));
+      scores[`f${i}`] = {
+        id: `f${i}`,
+        theme: `ftheme-${i}`,
+        relevance: { g1: 1 },
+        fun: 9,
+      };
+    }
+
+    const res = buildQueue(videos, scores, goals, {
+      ...baseSettings,
+      mode: 'Balanced',
+      k: 6,
+    });
+    expect(res.queue.map((q) => q.lane)).toEqual([
+      'useful',
+      'useful',
+      'fun',
+      'useful',
+      'useful',
+      'fun',
+    ]);
+  });
+});
+
+describe('3.3 Fair-share goal selection and proportional minute credit', () => {
+  it('Large backlog in one goal: distributes useful minutes roughly equally across equal-weight goals', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+      { id: 'g2', name: 'G2', description: 'G2', weight: 1 },
+      { id: 'g3', name: 'G3', description: 'G3', weight: 1 },
+    ];
+    const videos: Video[] = [];
+    const scores: Record<string, ScoreRecord> = {};
+
+    // G1 has 60 eligible videos, G2 has 10, G3 has 10
+    for (let i = 1; i <= 60; i++) {
+      const id = `g1-${i}`;
+      videos.push(makeVideo(id, 10, i));
+      scores[id] = {
+        id,
+        theme: `t-g1-${i}`,
+        relevance: { g1: 9, g2: 0, g3: 0 },
+        fun: 1,
+      };
+    }
+    for (let i = 1; i <= 10; i++) {
+      const id2 = `g2-${i}`;
+      videos.push(makeVideo(id2, 10, 100 + i));
+      scores[id2] = {
+        id: id2,
+        theme: `t-g2-${i}`,
+        relevance: { g1: 0, g2: 8, g3: 0 },
+        fun: 1,
+      };
+      const id3 = `g3-${i}`;
+      videos.push(makeVideo(id3, 10, 200 + i));
+      scores[id3] = {
+        id: id3,
+        theme: `t-g3-${i}`,
+        relevance: { g1: 0, g2: 0, g3: 8 },
+        fun: 1,
+      };
+    }
+
+    const res = buildQueue(videos, scores, goals, {
+      ...baseSettings,
+      k: 24,
+    });
+
+    const m1 = res.goalMinutesTotal.g1;
+    const m2 = res.goalMinutesTotal.g2;
+    const m3 = res.goalMinutesTotal.g3;
+    expect(m1).toBe(80);
+    expect(m2).toBe(80);
+    expect(m3).toBe(80);
+  });
+
+  it('Weighted goals: useful minutes approach a 50/30/20 split within tolerance', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 50 },
+      { id: 'g2', name: 'G2', description: 'G2', weight: 30 },
+      { id: 'g3', name: 'G3', description: 'G3', weight: 20 },
+    ];
+    const videos: Video[] = [];
+    const scores: Record<string, ScoreRecord> = {};
+
+    for (let i = 1; i <= 20; i++) {
+      for (const gId of ['g1', 'g2', 'g3']) {
+        const id = `${gId}-${i}`;
+        videos.push(makeVideo(id, 10, videos.length + 1));
+        scores[id] = {
+          id,
+          theme: `theme-${id}`,
+          relevance: {
+            g1: gId === 'g1' ? 8 : 0,
+            g2: gId === 'g2' ? 8 : 0,
+            g3: gId === 'g3' ? 8 : 0,
+          },
+          fun: 1,
+        };
+      }
+    }
+
+    const res = buildQueue(videos, scores, goals, {
+      ...baseSettings,
+      k: 20,
+    });
+
+    const total =
+      res.goalMinutesTotal.g1 +
+      res.goalMinutesTotal.g2 +
+      res.goalMinutesTotal.g3;
+    expect(res.goalMinutesTotal.g1 / total).toBeCloseTo(0.5, 1);
+    expect(res.goalMinutesTotal.g2 / total).toBeCloseTo(0.3, 1);
+    expect(res.goalMinutesTotal.g3 / total).toBeCloseTo(0.2, 1);
+  });
+
+  it('Video serving two goals: 20-minute video with relevance 6 for G1 and 5 for G3 credits about 11 and 9 minutes', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+      { id: 'g2', name: 'G2', description: 'G2', weight: 1 },
+      { id: 'g3', name: 'G3', description: 'G3', weight: 1 },
+    ];
+    const videos = [makeVideo('multi', 20, 1)];
+    const scores: Record<string, ScoreRecord> = {
+      multi: {
+        id: 'multi',
+        theme: 'overlap',
+        relevance: { g1: 6, g2: 2, g3: 5 },
+        fun: 2,
+      },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 1 });
+    expect(res.queue).toHaveLength(1);
+    expect(Math.round(res.goalMinutesTotal.g1)).toBe(11);
+    expect(Math.round(res.goalMinutesTotal.g3)).toBe(9);
+    expect(res.goalMinutesTotal.g2).toBe(0);
+  });
+});
+
+describe('3.4 Fun-slot selection', () => {
+  it('Fun slot pick: chooses highest fun score (9 over 8 and 7) and breaks ties by highest relevance', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    ];
+    const videos = [
+      makeVideo('u1', 10, 1),
+      makeVideo('u2', 10, 2),
+      makeVideo('f7', 10, 3),
+      makeVideo('f9', 10, 4),
+      makeVideo('f8a', 10, 5),
+      makeVideo('f8b', 10, 6),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      u1: { id: 'u1', theme: 't1', relevance: { g1: 9 }, fun: 1 },
+      u2: { id: 'u2', theme: 't2', relevance: { g1: 8 }, fun: 1 },
+      f7: { id: 'f7', theme: 't3', relevance: { g1: 4 }, fun: 7 },
+      f9: { id: 'f9', theme: 't4', relevance: { g1: 1 }, fun: 9 },
+      f8a: { id: 'f8a', theme: 't5', relevance: { g1: 2 }, fun: 8 },
+      f8b: { id: 'f8b', theme: 't6', relevance: { g1: 4 }, fun: 8 },
+    };
+
+    const res = buildQueue(videos, scores, goals, {
+      ...baseSettings,
+      mode: 'Chill', // U, F, F
+      k: 3,
+    });
+    expect(res.queue[0].video.id).toBe('u1');
+    expect(res.queue[1].video.id).toBe('f9');
+    // Tie between f8a and f8b broken by higher relevance (4 > 2)
+    expect(res.queue[2].video.id).toBe('f8b');
+  });
+});
+
+describe('3.5 Theme-run limit', () => {
+  const goals: Goal[] = [
+    { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+  ];
+
+  it('Fourth video of the same theme is skipped when another theme is available', () => {
+    const videos = [
+      makeVideo('r1', 10, 1),
+      makeVideo('r2', 10, 2),
+      makeVideo('r3', 10, 3),
+      makeVideo('r4', 10, 4),
+      makeVideo('other', 10, 5),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      r1: { id: 'r1', theme: 'rust', relevance: { g1: 10 }, fun: 8 },
+      r2: { id: 'r2', theme: 'rust', relevance: { g1: 9 }, fun: 8 },
+      r3: { id: 'r3', theme: 'rust', relevance: { g1: 8 }, fun: 8 },
+      r4: { id: 'r4', theme: 'rust', relevance: { g1: 7 }, fun: 8 },
+      other: { id: 'other', theme: 'japanese', relevance: { g1: 5 }, fun: 6 },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 4 });
+    expect(res.queue.map((q) => q.video.id)).toEqual([
+      'r1',
+      'r2',
+      'r3',
+      'other',
+    ]);
+  });
+
+  it('Minute cap reached before 3 videos: 2 Rust videos totaling 50m skip a 15m Rust candidate', () => {
+    const videos = [
+      makeVideo('r1', 25, 1),
+      makeVideo('r2', 25, 2),
+      makeVideo('r3', 15, 3),
+      makeVideo('other', 10, 4),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      r1: { id: 'r1', theme: 'rust', relevance: { g1: 10 }, fun: 8 },
+      r2: { id: 'r2', theme: 'rust', relevance: { g1: 9 }, fun: 8 },
+      r3: { id: 'r3', theme: 'rust', relevance: { g1: 8 }, fun: 8 },
+      other: { id: 'other', theme: 'cooking', relevance: { g1: 6 }, fun: 7 },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 3 });
+    expect(res.queue.map((q) => q.video.id)).toEqual(['r1', 'r2', 'other']);
+  });
+
+  it('Long video (90 minutes) is allowed as its own run and requires the next video to have a different theme', () => {
+    const videos = [
+      makeVideo('first', 10, 1),
+      makeVideo('long90', 90, 2),
+      makeVideo('sameThemeShort', 5, 3),
+      makeVideo('diffTheme', 10, 4),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      first: { id: 'first', theme: 'intro', relevance: { g1: 10 }, fun: 8 },
+      long90: { id: 'long90', theme: 'deepdive', relevance: { g1: 9 }, fun: 8 },
+      sameThemeShort: {
+        id: 'sameThemeShort',
+        theme: 'deepdive',
+        relevance: { g1: 8 },
+        fun: 8,
+      },
+      diffTheme: {
+        id: 'diffTheme',
+        theme: 'summary',
+        relevance: { g1: 6 },
+        fun: 6,
+      },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 3 });
+    expect(res.queue.map((q) => q.video.id)).toEqual([
+      'first',
+      'long90',
+      'diffTheme',
+    ]);
+  });
+});
+
+describe('3.6 Fallback chain and short-queue result', () => {
+  it('Goal sub-lane exhausted: fills useful slot from next goal furthest below share', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+      { id: 'g2', name: 'G2', description: 'G2', weight: 1 },
+      { id: 'g3', name: 'G3', description: 'G3', weight: 1 },
+    ];
+    // Only g1 and g3 have videos; g2 has none
+    const videos = [makeVideo('v-g1', 10, 1), makeVideo('v-g3', 10, 2)];
+    const scores: Record<string, ScoreRecord> = {
+      'v-g1': {
+        id: 'v-g1',
+        theme: 't1',
+        relevance: { g1: 8, g2: 0, g3: 0 },
+        fun: 1,
+      },
+      'v-g3': {
+        id: 'v-g3',
+        theme: 't3',
+        relevance: { g1: 0, g2: 0, g3: 8 },
+        fun: 1,
+      },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 2 });
+    expect(res.queue.map((q) => q.video.id)).toEqual(['v-g1', 'v-g3']);
+  });
+
+  it('Only one theme remains: fills slot ignoring the theme-run limit', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    ];
+    const videos = [
+      makeVideo('r1', 10, 1),
+      makeVideo('r2', 10, 2),
+      makeVideo('r3', 10, 3),
+      makeVideo('r4', 10, 4),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      r1: { id: 'r1', theme: 'rust', relevance: { g1: 9 }, fun: 8 },
+      r2: { id: 'r2', theme: 'rust', relevance: { g1: 8 }, fun: 8 },
+      r3: { id: 'r3', theme: 'rust', relevance: { g1: 7 }, fun: 8 },
+      r4: { id: 'r4', theme: 'rust', relevance: { g1: 6 }, fun: 8 },
+    };
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 4 });
+    expect(res.queue).toHaveLength(4);
+    expect(res.queue[3].video.id).toBe('r4');
+  });
+
+  it('Enough eligible videos: 120 scored videos with K = 25 yields 25 distinct videos', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    ];
+    const videos: Video[] = [];
+    const scores: Record<string, ScoreRecord> = {};
+    for (let i = 1; i <= 120; i++) {
+      const id = `v${i}`;
+      videos.push(makeVideo(id, 10, i));
+      scores[id] = {
+        id,
+        theme: `theme-${i % 10}`,
+        relevance: { g1: 7 },
+        fun: 7,
+      };
+    }
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 25 });
+    expect(res.queue).toHaveLength(25);
+    expect(new Set(res.queue.map((q) => q.video.id)).size).toBe(25);
+    expect(res.shortBy).toBe(0);
+  });
+
+  it('Fewer eligible videos than K: 18 eligible with K = 25 returns 18 and shortBy = 7', () => {
+    const goals: Goal[] = [
+      { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    ];
+    const videos: Video[] = [];
+    const scores: Record<string, ScoreRecord> = {};
+    for (let i = 1; i <= 18; i++) {
+      const id = `v${i}`;
+      videos.push(makeVideo(id, 10, i));
+      scores[id] = {
+        id,
+        theme: `theme-${i}`,
+        relevance: { g1: 6 },
+        fun: 6,
+      };
+    }
+
+    const res = buildQueue(videos, scores, goals, { ...baseSettings, k: 25 });
+    expect(res.queue).toHaveLength(18);
+    expect(res.shortBy).toBe(7);
+  });
+});
+
+describe('3.7 Cleanup-candidate detection and determinism', () => {
+  const goals: Goal[] = [
+    { id: 'g1', name: 'G1', description: 'G1', weight: 1 },
+    { id: 'g2', name: 'G2', description: 'G2', weight: 1 },
+  ];
+
+  it('Low-value video (max relevance 2 and fun 1) is listed as a cleanup candidate', () => {
+    const videos = [makeVideo('low', 10, 1), makeVideo('ok', 10, 2)];
+    const scores: Record<string, ScoreRecord> = {
+      low: { id: 'low', theme: 'junk', relevance: { g1: 2, g2: 1 }, fun: 1 },
+      ok: { id: 'ok', theme: 'good', relevance: { g1: 3, g2: 0 }, fun: 1 },
+    };
+
+    const res = buildQueue(videos, scores, goals, baseSettings);
+    expect(res.cleanup.map((v) => v.id)).toEqual(['low']);
+  });
+
+  it('produces identical queues on two runs with identical inputs', () => {
+    const videos = [
+      makeVideo('v1', 12, 1),
+      makeVideo('v2', 8, 2),
+      makeVideo('v3', 15, 3),
+      makeVideo('v4', 20, 4),
+    ];
+    const scores: Record<string, ScoreRecord> = {
+      v1: { id: 'v1', theme: 'a', relevance: { g1: 8, g2: 3 }, fun: 4 },
+      v2: { id: 'v2', theme: 'b', relevance: { g1: 4, g2: 9 }, fun: 5 },
+      v3: { id: 'v3', theme: 'c', relevance: { g1: 2, g2: 2 }, fun: 9 },
+      v4: { id: 'v4', theme: 'a', relevance: { g1: 7, g2: 7 }, fun: 7 },
+    };
+
+    const run1 = buildQueue(videos, scores, goals, baseSettings);
+    const run2 = buildQueue(videos, scores, goals, baseSettings);
+    expect(run1).toEqual(run2);
+  });
+});
+

@@ -1,0 +1,163 @@
+[
+  {
+    "id": "wl-01",
+    "title": "Crust of Rust: Async/Await & Pinning",
+    "channel": "Jon Gjengset",
+    "durationSeconds": 6420,
+    "descriptionExcerpt": "Deep dive into Futures, Pin, and async executors in Rust.",
+    "position": 1
+  },
+  {
+    "id": "wl-02",
+    "title": "Zero-Copy Deserialization in Rust with rkyv",
+    "channel": "Rust Nation UK",
+    "durationSeconds": 2150,
+    "descriptionExcerpt": "How zero-copy deserialization works for high-throughput backend services.",
+    "position": 2
+  },
+  {
+    "id": "wl-03",
+    "title": "Designing Distributed Raft Consensus in Go & Rust",
+    "channel": "Systems Conf",
+    "durationSeconds": 2840,
+    "descriptionExcerpt": "State machine replication, leader election, and log compaction.",
+    "position": 3
+  },
+  {
+    "id": "wl-04",
+    "title": "Building High-Performance Postgres Connection Poolers",
+    "channel": "Database Internals",
+    "durationSeconds": 1920,
+    "descriptionExcerpt": "Transaction pooling, multiplexing, and tail-latency pitfalls.",
+    "position": 4
+  },
+  {
+    "id": "wl-05",
+    "title": "JLPT N3 Listening Comprehension — Real Native Speed Conversations",
+    "channel": "Comprehensible Japanese",
+    "durationSeconds": 1540,
+    "descriptionExcerpt": "Everyday conversations at natural speed with Japanese subtitles.",
+    "position": 5
+  },
+  {
+    "id": "wl-06",
+    "title": "Pitch Accent Patterns Every Japanese Learner Should Know",
+    "channel": "Dogen",
+    "durationSeconds": 840,
+    "descriptionExcerpt": "Heiban, Atamadaka, Nakadaka, and Odaka pitch accent rules explained with humor.",
+    "position": 6
+  },
+  {
+    "id": "wl-07",
+    "title": "24 Hours Eating Only Konbini Food in Sapporo",
+    "channel": "Abroad in Japan",
+    "durationSeconds": 1380,
+    "descriptionExcerpt": "Exploring Hokkaido winter snacks and convenience store meals.",
+    "position": 7
+  },
+  {
+    "id": "wl-08",
+    "title": "How Japanese Train Stations Handle 3.5 Million Passengers Daily",
+    "channel": "Tokyo Lens",
+    "durationSeconds": 1120,
+    "descriptionExcerpt": "Inside Shinjuku station logistics, signage, and Cultural etiquette.",
+    "position": 8
+  },
+  {
+    "id": "wl-09",
+    "title": "Science-Based Hypertrophy: Optimal Weekly Volume Per Muscle Group",
+    "channel": "Renaissance Periodization",
+    "durationSeconds": 1680,
+    "descriptionExcerpt": "MEV, MAV, and MRV landmarks for natural strength and hypertrophy training.",
+    "position": 9
+  },
+  {
+    "id": "wl-10",
+    "title": "Fixing Thoracic Mobility & Overhead Squat Mechanics",
+    "channel": "Squat University",
+    "durationSeconds": 780,
+    "descriptionExcerpt": "Warm-up drills for shoulder impingement and upper-back stiffness.",
+    "position": 10
+  },
+  {
+    "id": "wl-11",
+    "title": "Zone 2 Cardio vs HIIT: Mitochondrial Adaptations Explained",
+    "channel": "Physionic",
+    "durationSeconds": 1410,
+    "descriptionExcerpt": "Lactate threshold, stroke volume, and combining endurance with lifting.",
+    "position": 11
+  },
+  {
+    "id": "wl-12",
+    "title": "High-Protein Meal Prep Under 25 Minutes for Busy Weekdays",
+    "channel": "Ethan Chlebowski",
+    "durationSeconds": 990,
+    "descriptionExcerpt": "Batch cooking macro-friendly lunches that reheat cleanly.",
+    "position": 12
+  },
+  {
+    "id": "wl-13",
+    "title": "Speedrunning Super Mario 64 Blindfolded — World Record History",
+    "channel": "Summoning Salt",
+    "durationSeconds": 3480,
+    "descriptionExcerpt": "The progression of blindfolded 70-star and 16-star speedruns.",
+    "position": 13
+  },
+  {
+    "id": "wl-14",
+    "title": "Taskmaster Series 16 — Best Unhinged Studio Moments",
+    "channel": "Taskmaster",
+    "durationSeconds": 1290,
+    "descriptionExcerpt": "Comedy panel challenges judged by Greg Davies and Alex Horne.",
+    "position": 14
+  },
+  {
+    "id": "wl-15",
+    "title": "I Built a Jet-Powered Go-Kart in My Garage",
+    "channel": "colinfurze",
+    "durationSeconds": 1150,
+    "descriptionExcerpt": "Welding a pulsejet engine onto an off-road kart frame.",
+    "position": 15
+  },
+  {
+    "id": "wl-16",
+    "title": "Why Baldur's Gate 3's Combat Encounters Feel Like Tabletop D&D",
+    "channel": "Game Maker's Toolkit",
+    "durationSeconds": 1320,
+    "descriptionExcerpt": "Verticality, systemic interactions, and emergent player solutions.",
+    "position": 16
+  },
+  {
+    "id": "wl-17",
+    "title": "Linux io_uring vs epoll: Benchmarking Network I/O in Rust",
+    "channel": "Systems Conf",
+    "durationSeconds": 2210,
+    "descriptionExcerpt": "Submission/completion ring buffers and kernel bypass tradeoffs.",
+    "position": 17
+  },
+  {
+    "id": "wl-18",
+    "title": "Reading Real Japanese Bookstore Manga & Light Novel Synopses",
+    "channel": "Japanese Immersion",
+    "durationSeconds": 1450,
+    "descriptionExcerpt": "Breaking down vocabulary and grammar from modern Japanese book covers.",
+    "position": 18
+  },
+  {
+    "id": "wl-19",
+    "title": "2019 Conference Teaser Trailer — Save The Date",
+    "channel": "OldEventsChannel",
+    "durationSeconds": 95,
+    "descriptionExcerpt": "Early bird tickets for our 2019 autumn trade expo.",
+    "position": 19
+  },
+  {
+    "id": "wl-20",
+    "title": "Outdated Webcam Unboxing & Mic Test (No Audio)",
+    "channel": "TestChannel99",
+    "durationSeconds": 120,
+    "descriptionExcerpt": "Testing 720p stream settings from 2017.",
+    "position": 20
+  }
+]
+

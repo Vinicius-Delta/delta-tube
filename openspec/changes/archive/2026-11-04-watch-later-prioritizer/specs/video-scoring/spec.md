@@ -1,0 +1,87 @@
+# Spec Delta
+
+## Purpose
+
+Judges each Watch Later video against the user's goals and taste, producing a theme label, per-goal relevance, and a fun score that the sequencer can rank on.
+
+## ADDED Requirements
+
+### Requirement: Produce a score record per video
+For each video the system SHALL produce a score record containing: a short theme label, a relevance score from 0 to 10 for every configured goal, and a fun score from 0 to 10.
+
+#### Scenario: Video relevant to one goal
+- **WHEN** the user has goals "backend/Rust", "Japanese", and "fitness" and a video is a Rust async tutorial
+- **THEN** its record has a theme label, relevance near the top of the scale for "backend/Rust", low relevance for the other goals, and a fun score
+
+#### Scenario: Video relevant to several goals
+- **WHEN** a video relates to two goals
+- **THEN** its record carries a meaningful relevance score for each of those goals
+
+### Requirement: Score using an OpenRouter model
+The system SHALL obtain scores from an OpenRouter chat model chosen by the user, using the user's own OpenRouter API key, sending only video id, title, channel, duration, description excerpt, and the user's goal descriptions.
+
+#### Scenario: No API key configured
+- **WHEN** the user requests scoring without an API key configured
+- **THEN** no request is sent and the user is directed to the options page to add a key
+
+### Requirement: Batch videos per request
+The system SHALL score multiple videos per request, with a configurable batch size (default 20), so that scoring 100 new videos requires on the order of 5 requests.
+
+#### Scenario: Initial scoring of a large list
+- **WHEN** 100 unscored videos are scored with batch size 20
+- **THEN** the system sends 5 scoring requests
+
+### Requirement: Cache scores per video
+The system SHALL persist score records locally keyed by video id and SHALL only score videos without a valid cached record. Cached records SHALL be invalidated when the user's goal set or goal descriptions change.
+
+#### Scenario: Rescoring after adding videos
+- **WHEN** 100 videos are cached and 3 new videos were added to Watch Later
+- **THEN** only the 3 new videos are sent for scoring
+
+#### Scenario: Goals edited
+- **WHEN** the user adds a new goal
+- **THEN** cached records are treated as stale and all videos are rescored on the next scoring run
+
+### Requirement: Manual overrides take precedence
+The system SHALL persist user overrides per video separately from model scores and SHALL use an overridden value instead of the model value wherever scores are consumed. Overrides SHALL survive rescoring; a relevance override SHALL be dropped only when its goal is deleted.
+
+#### Scenario: Rescoring after goal edit
+- **WHEN** a video has a fun override of 9 and goals are edited, causing rescoring
+- **THEN** the new model scores are stored and the effective fun score remains 9
+
+#### Scenario: Goal deleted
+- **WHEN** a video has a relevance override for goal G2 and G2 is deleted
+- **THEN** that relevance override is removed and other overrides remain
+
+### Requirement: Validate model output
+The system SHALL validate every model response against the expected record structure and value ranges and SHALL never store an invalid record.
+
+#### Scenario: Malformed response for a batch
+- **WHEN** a batch response is not valid or omits some videos
+- **THEN** the valid records are stored and the remaining videos are retried in smaller batches, down to single videos
+
+#### Scenario: Persistently unscorable video
+- **WHEN** a single video still cannot be scored after retries
+- **THEN** the video is marked unscored, excluded from the queue, and listed to the user as unscored
+
+### Requirement: Fall back across configured models
+The system SHALL try the user's configured fallback models in order when the primary model is unavailable or rejects the request.
+
+#### Scenario: Primary free model removed
+- **WHEN** the primary model returns a model-unavailable error
+- **THEN** the system retries the batch with the next configured model
+
+### Requirement: Respect rate limits
+The system SHALL stay within OpenRouter rate limits by spacing requests and, on a rate-limit response, SHALL stop the run, keep all records already obtained, and report that scoring can resume later.
+
+#### Scenario: Daily limit reached mid-run
+- **WHEN** a rate-limit response is received after 3 of 5 batches
+- **THEN** records from the 3 batches are kept, the run stops, and the user is told how many videos remain unscored
+
+### Requirement: Abortable scoring run with request timeout
+The system SHALL support cancelling an active scoring run via an abort signal, preserving all scores saved before cancellation, and SHALL enforce a per-request network timeout on model calls.
+
+#### Scenario: Cancellation mid-run
+- **WHEN** an abort signal is triggered during a multi-batch scoring run
+- **THEN** the active request aborts, no subsequent batches are dispatched, and saved scores are preserved
+

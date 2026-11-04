@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DeltaTube Prioritizer</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --border: #334155;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --fun: #c084fc;
+        --useful: #4ade80;
+        --warn: #fbbf24;
+        --danger: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 0.85rem;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 1.15rem;
+        margin: 0 0 8px 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      h2 {
+        font-size: 0.95rem;
+        margin: 0 0 8px 0;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+      }
+      .counts-row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .stat-pill {
+        background: #0b1120;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 0.8rem;
+      }
+      .alert {
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+        font-size: 0.82rem;
+      }
+      .alert-warn {
+        background: rgba(251, 191, 36, 0.12);
+        border: 1px solid var(--warn);
+        color: #fde68a;
+      }
+      .alert-error {
+        background: rgba(248, 113, 113, 0.12);
+        border: 1px solid var(--danger);
+        color: #fecaca;
+      }
+      button {
+        background: var(--accent);
+        color: #0b1120;
+        font-weight: 600;
+        border: none;
+        padding: 6px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.8rem;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button.secondary {
+        background: #334155;
+        color: var(--text);
+      }
+      button.danger {
+        background: var(--danger);
+        color: #0b1120;
+      }
+      select,
+      input {
+        background: #0b1120;
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 4px 6px;
+        border-radius: 4px;
+        font-size: 0.8rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.78rem;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        padding: 6px 4px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .lane-useful {
+        color: var(--useful);
+        font-weight: 600;
+      }
+      .lane-fun {
+        color: var(--fun);
+        font-weight: 600;
+      }
+      .manual-marker {
+        background: rgba(251, 191, 36, 0.2);
+        color: var(--warn);
+        border: 1px solid var(--warn);
+        padding: 1px 4px;
+        border-radius: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+      }
+      .override-editor {
+        background: #0b1120;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px;
+        margin-top: 6px;
+      }
+      .progress-bar-outer {
+        width: 100%;
+        height: 10px;
+        background: #0b1120;
+        border-radius: 999px;
+        overflow: hidden;
+        margin: 6px 0;
+      }
+      .progress-bar-inner {
+        height: 100%;
+        background: var(--accent);
+        transition: width 0.2s ease;
+      }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>

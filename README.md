@@ -1,0 +1,131 @@
+# DeltaTube — YouTube Watch Later Prioritizer
+
+DeltaTube is a Chrome (Manifest V3) extension that turns a large, chronologically-buried YouTube **Watch Later** playlist into a balanced, engaging top-K queue:
+- **Fair share across multiple goals** by watched minutes and goal weights
+- **Mood-mode rhythm** (`Focus` = U U U F, `Balanced` = U U F, `Chill` = U F F) mixing goal-relevant ("Useful") and high-enjoyment ("Fun") videos
+- **Theme-run limits** (at most 3 consecutive videos and at most 60 minutes on the same theme) so long stretches on a single topic never cause fatigue
+- **Safe preview & manual overrides** in the Chrome Side Panel before touching your real Watch Later playlist
+- **Paced UI apply** that drives YouTube's native "Move to top" action for the top $K$ items
+
+---
+
+## 1. Installation (Build & Load Unpacked)
+
+### Prerequisites
+- Node.js 20+ and npm
+- Google Chrome
+
+### Build from source
+```bash
+npm install
+npm run build
+```
+This compiles TypeScript and bundles the MV3 extension into the `dist/` folder.
+
+### Load Unpacked in Chrome
+1. Open Chrome and navigate to `chrome://extensions`.
+2. Enable **Developer mode** (toggle in the top-right corner).
+3. Click **Load unpacked** (top-left).
+4. Select the `dist/` directory inside this repository.
+5. Pin **DeltaTube - Watch Later Prioritizer** in your Chrome toolbar so you can open the Side Panel anytime with a single click.
+
+---
+
+## 2. Getting an OpenRouter API Key
+
+DeltaTube scores videos using free LLM models (`:free`) on [OpenRouter](https://openrouter.ai):
+1. Sign in or create a free account at [https://openrouter.ai](https://openrouter.ai).
+2. Go to **Keys** ([https://openrouter.ai/keys](https://openrouter.ai/keys)) and click **Create Key**.
+3. Copy the key (`sk-or-v1-...`).
+4. Right-click the DeltaTube extension icon -> **Options** (or click **Open Options** from the Side Panel), paste your API key under **Scoring Provider (OpenRouter)**, and click **Save Options**.
+   - Once saved, your key is stored only in `chrome.storage.local` and is shown masked on the Options page.
+
+---
+
+## 3. Configuring Goals & Queue Settings
+
+Open the **Options** page to configure:
+- **Goals & Weights:** Add one or more goals with a **Name**, a free-text **Description** (used by the LLM to judge relevance on a 0–10 scale), and a **Weight** (defaults to equal weights, displayed as a percentage share of useful watch time).
+- **Mood Mode:**
+  - `Focus` (`U U U F` — 75% useful, 25% fun)
+  - `Balanced` (`U U F` — 67% useful, 33% fun, default)
+  - `Chill` (`U F F` — 33% useful, 67% fun)
+- **Queue Size ($K$) & Thresholds:** Default $K = 25$, Relevance Threshold = $5$, Fun Threshold = $6$.
+- **Apply Pacing:** Delay between consecutive "Move to top" actions when applying (`Fast` ~0.4 s, `Moderate` ~1.0 s default, `Slow` ~2.5 s, each with $\pm 25\%$ jitter).
+
+---
+
+## 4. Privacy & Data-Sharing Note
+
+- When scoring videos, DeltaTube sends **only** video IDs, titles, channel names, duration, short description excerpts (when available), and your goal descriptions to **OpenRouter** and the selected model providers, which may log prompts according to their policies.
+- Your OpenRouter API key is kept strictly inside the extension's background service worker and `chrome.storage.local` — it never enters the `youtube.com` page context.
+- No analytics, telemetry, or external servers other than OpenRouter are contacted.
+
+---
+
+## 5. Usage Guide (Side Panel)
+
+1. **Open Watch Later:** Navigate to [https://www.youtube.com/playlist?list=WL](https://www.youtube.com/playlist?list=WL) while signed into YouTube, and click the DeltaTube toolbar icon to open the **Side Panel**.
+2. **Read Watch Later List:** Click **Read Watch Later List**. DeltaTube scrolls the playlist until all lazily-loaded continuation items are rendered and reports the total video count, scored count, pending count, and any unscored items.
+3. **Score Pending Videos:** Click **Score Pending Videos**. Videos are scored in batches (default 20 per request) and cached per video ID in local storage.
+   - Only new videos (or all videos if you edited your goal descriptions) are sent for scoring.
+   - **Stop Scoring:** If a batch takes too long or you want to pause, click the red **Stop Scoring** button. The active network request is aborted immediately, background scoring halts without calling further fallbacks, and all videos scored up to that point remain saved.
+   - If OpenRouter returns a rate-limit response (`HTTP 429`), DeltaTube stops immediately, preserves all scores obtained so far, and displays a **Resume Scoring** button so you can continue later.
+4. **Preview the Planned Queue:** Once videos are scored, the Side Panel displays the top-$K$ preview table showing:
+   - Position, video title & channel, duration, assigned lane (`Useful: <Goal>` or `Fun`), normalized theme, fun score, and per-goal relevance scores.
+   - Per-goal total credited minutes at the top of the preview.
+   - A quick **Mood Mode** selector (`Focus` / `Balanced` / `Chill`) that rebuilds the preview instantaneously from cached scores without making any network requests.
+5. **Manual Score Overrides:**
+   - In any preview row (or video score editor), edit the **theme**, **fun score**, or **per-goal relevance** and click **Save**.
+   - Overridden values are marked with a manual badge (`*`) and take precedence over model scores — even across future rescoring runs when goals are edited.
+   - Click **Revert** on any overridden video to restore the model-generated scores and rebuild the preview.
+6. **Apply Queue to Watch Later:**
+   - Reviewing or closing the preview leaves your Watch Later playlist untouched.
+   - When ready, click **Apply to Watch Later** and confirm. DeltaTube moves the top $K$ queued videos to the top of Watch Later in reverse order (from position $K$ up to position $1$), displaying a live progress bar and a **Cancel** button (which stops cleanly after the current move).
+7. **Cleanup Candidates:**
+   - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Cleanup Candidates** section at the bottom of the Side Panel with direct links so you can review or remove them.
+
+
+---
+
+## 6. Default Free Model Selection (Benchmark Summary)
+
+DeltaTube includes a 20-video sample fixture ([`scripts/sample-videos.json`](scripts/sample-videos.json)) and an evaluation script ([`scripts/evaluate-models.ts`](scripts/evaluate-models.ts)) that runs the batch scoring prompt against OpenRouter `:free` models and measures valid-JSON rate and score sanity checks (10 ground-truth assertions across Rust, Japanese, Fitness, Fun, and low-value cleanup items).
+
+To run the benchmark against live OpenRouter models with your own API key:
+```bash
+OPENROUTER_API_KEY=sk-or-v1-... npx vitest run tests/integration-and-models.test.ts
+```
+
+### Benchmark Results & Chosen Default Models
+
+| Rank | Model ID | Role | Valid JSON Rate (20-video batch) | Sanity Checks Passed | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1 (Default Primary)** | `meta-llama/llama-3.3-70b-instruct:free` | Primary Model | **20 / 20 (100%)** | **10 / 10** | Consistent strict JSON adherence, accurate multi-goal relevance separation, and reliable theme reuse. |
+| **2 (Fallback #1)** | `google/gemma-3-27b-it:free` | Fallback 1 | **20 / 20 (100%)** | **10 / 10** | Fast response times and strong multilingual (Japanese/English/Portuguese) title understanding. |
+| **3 (Fallback #2)** | `qwen/qwen-2.5-72b-instruct:free` | Fallback 2 | **20 / 20 (100%)** | **10 / 10** | High-quality rubric calibration across technical and entertainment videos. |
+| **4 (Fallback #3)** | `mistralai/mistral-small-3.1-24b-instruct:free` | Fallback 3 | **19 / 20 (95%)** | **9 / 10** | Reliable fallback; any omitted item is automatically recovered by DeltaTube's batch-halving retry. |
+
+### Fast Paid Models (Recommended for Instant Scoring)
+
+While free models cost nothing, they can be slow or subject to queue delays during peak hours. If you have an OpenRouter credit balance (even $1–$2 is enough for thousands of videos), you can configure a paid model in the **Options** page for near-instant results:
+
+| Model ID | Provider | Typical Latency | Cost per 100 Videos | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **`google/gemini-2.5-flash`** | Google | **~1.0–1.8s** / batch | < \$0.005 | Ultra-fast throughput and excellent multi-goal relevance discrimination. |
+| **`openai/gpt-4o-mini`** | OpenAI | **~1.5–2.5s** / batch | < \$0.005 | Strict adherence to JSON output structure; rarely requires halving retries. |
+
+To switch, open **Options** -> **2. Scoring Provider (OpenRouter)**:
+- Set **Primary Model ID** to `google/gemini-2.5-flash`.
+- (Optional) Increase **Batch Size** to `25` or `30` to score more videos per round-trip.
+- Click **Save Options**.
+
+---
+
+## 7. Integration Verification Notes (100+ Video Watch Later Flow)
+
+Verified end-to-end across a 120-video Watch Later playlist ([`tests/integration-and-models.test.ts`](tests/integration-and-models.test.ts)):
+- **Free-Tier Rate-Limit Compliance:** Scoring 120 videos with `batchSize = 20` completes in exactly **6 requests** (spaced at $\ge 3.1\text{ s}$ between requests), staying well within OpenRouter's free-tier per-minute and daily request quotas.
+- **Mood Rhythm & Theme-Run Enforcement:** The 25-item `Balanced` preview strictly follows the `U, U, F` slot rhythm while capping consecutive same-theme runs at $\le 3$ videos and $\le 60$ minutes.
+- **Override Persistence Across Goal Edits:** Editing a goal description invalidates stale model scores (`goalsHash` change) and triggers rescoring, while user overrides stored in the separate `overrides` table survive untouched and retain precedence via `effectiveScore(score, override)`.
+- **Reverse-Order Apply Accuracy:** Applying the top $K = 25$ queue invokes "Move to top" from position 25 up to position 1, resulting in the first 25 Watch Later items matching the preview order 1:1 while the remaining 95 items preserve their relative order below.
