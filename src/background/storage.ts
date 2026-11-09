@@ -6,6 +6,7 @@ import {
   Override,
   pruneOverridesForGoal,
   ScoreRecord,
+  ScoringProvider,
   Settings,
   Video,
 } from '../core';
@@ -34,6 +35,8 @@ const KEYS = {
   UNSCORED: 'unscoredIds',
   SETTINGS: 'settings',
   API_KEY: 'openRouterApiKey',
+  OPENROUTER_API_KEY: 'openRouterApiKey',
+  GEMINI_API_KEY: 'geminiApiKey',
   VIDEOS: 'lastReadVideos',
   RUNTIME_STATE: 'runtimeState',
 } as const;
@@ -100,10 +103,12 @@ export class ScoreStore {
         : [...defaultSettings.fallbackModels];
 
     const queuePriority = saved?.queuePriority ?? defaultSettings.queuePriority;
+    const provider: ScoringProvider = saved?.provider ?? defaultSettings.provider;
 
     return {
       ...defaultSettings,
       ...saved,
+      provider,
       queuePriority,
       primaryModel,
       goals: saved?.goals ? [...saved.goals] : [...defaultSettings.goals],
@@ -140,14 +145,60 @@ export class ScoreStore {
     await this.storage.set(updates);
   }
 
-  async getApiKey(): Promise<string> {
-    const res = await this.storage.get(KEYS.API_KEY);
-    const key = res[KEYS.API_KEY];
+  async getOpenRouterApiKey(): Promise<string> {
+    const res = await this.storage.get(KEYS.OPENROUTER_API_KEY);
+    const key = res[KEYS.OPENROUTER_API_KEY];
     return typeof key === 'string' ? sanitizeApiKey(key) : '';
   }
 
-  async setApiKey(apiKey: string): Promise<void> {
-    await this.storage.set({ [KEYS.API_KEY]: sanitizeApiKey(apiKey) });
+  async setOpenRouterApiKey(apiKey: string): Promise<void> {
+    await this.storage.set({ [KEYS.OPENROUTER_API_KEY]: sanitizeApiKey(apiKey) });
+  }
+
+  async getGeminiApiKey(): Promise<string> {
+    const res = await this.storage.get(KEYS.GEMINI_API_KEY);
+    const key = res[KEYS.GEMINI_API_KEY];
+    return typeof key === 'string' ? sanitizeApiKey(key) : '';
+  }
+
+  async setGeminiApiKey(apiKey: string): Promise<void> {
+    await this.storage.set({ [KEYS.GEMINI_API_KEY]: sanitizeApiKey(apiKey) });
+  }
+
+  async getActiveApiKey(): Promise<string> {
+    const settings = await this.getSettings();
+    if (settings.provider === 'gemini') {
+      const geminiKey = await this.getGeminiApiKey();
+      return geminiKey;
+    }
+    return this.getOpenRouterApiKey();
+  }
+
+  async getApiKey(provider?: ScoringProvider): Promise<string> {
+    if (provider === 'gemini') {
+      return this.getGeminiApiKey();
+    }
+    if (provider === 'openrouter') {
+      return this.getOpenRouterApiKey();
+    }
+    return this.getActiveApiKey();
+  }
+
+  async setApiKey(apiKey: string, provider?: ScoringProvider): Promise<void> {
+    if (provider === 'gemini') {
+      await this.setGeminiApiKey(apiKey);
+      return;
+    }
+    if (provider === 'openrouter') {
+      await this.setOpenRouterApiKey(apiKey);
+      return;
+    }
+    const settings = await this.getSettings();
+    if (settings.provider === 'gemini') {
+      await this.setGeminiApiKey(apiKey);
+    } else {
+      await this.setOpenRouterApiKey(apiKey);
+    }
   }
 
   async getRawScoreCache(): Promise<Record<string, CachedScoreEntry>> {

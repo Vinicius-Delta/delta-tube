@@ -18,11 +18,15 @@ For each video the system SHALL produce a score record containing: a short theme
 - **THEN** its record carries a meaningful relevance score for each of those goals
 
 ### Requirement: Score using an OpenRouter model
-The system SHALL obtain scores from an OpenRouter chat model chosen by the user, using the user's own OpenRouter API key, sending only video id, title, channel, duration, description excerpt, and the user's goal descriptions.
+The system SHALL obtain scores from an AI chat model (OpenRouter or Google Gemini) chosen by the user, using the user's configured provider API key, sending only video id, title, channel, duration, description excerpt, and the user's goal descriptions via an OpenAI-compatible chat completions interface.
 
 #### Scenario: No API key configured
-- **WHEN** the user requests scoring without an API key configured
+- **WHEN** the user requests scoring without an active API key configured
 - **THEN** no request is sent and the user is directed to the options page to add a key
+
+#### Scenario: Scoring with Google Gemini
+- **WHEN** Google Gemini is the active provider and a valid Gemini key is configured
+- **THEN** scoring requests are sent to the Google Generative Language OpenAI-compatible endpoint with the user's selected Gemini model
 
 ### Requirement: Batch videos per request
 The system SHALL score multiple videos per request, with a configurable batch size (default 20), so that scoring 100 new videos requires on the order of 5 requests.
@@ -72,11 +76,15 @@ The system SHALL try the user's configured fallback models in order when the pri
 - **THEN** the system retries the batch with the next configured model
 
 ### Requirement: Respect rate limits
-The system SHALL stay within OpenRouter rate limits by spacing requests and, on a rate-limit response, SHALL stop the run, keep all records already obtained, and report that scoring can resume later.
+The system SHALL stay within provider rate limits by spacing requests appropriately for the active provider (e.g. 4100ms for Gemini, 3100ms for OpenRouter) and, on a rate-limit response, SHALL stop the run, keep all records already obtained, and report that scoring can resume later.
 
 #### Scenario: Daily limit reached mid-run
 - **WHEN** a rate-limit response is received after 3 of 5 batches
 - **THEN** records from the 3 batches are kept, the run stops, and the user is told how many videos remain unscored
+
+#### Scenario: Gemini free tier request spacing
+- **WHEN** scoring batches using the Google Gemini provider
+- **THEN** requests are dispatched with at least 4100ms between calls to avoid exceeding the 15 RPM free-tier limit
 
 ### Requirement: Abortable scoring run with request timeout
 The system SHALL support cancelling an active scoring run via an abort signal, preserving all scores saved before cancellation, and SHALL enforce a per-request network timeout on model calls.

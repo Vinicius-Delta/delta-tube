@@ -2,21 +2,23 @@ import {
   buildScoringPrompt,
   Goal,
   ScoreRecord,
+  ScoringProvider,
   validateScoringResponse,
   Video,
 } from '../core';
 import { ScoreStore } from './storage';
 
 export class MissingApiKeyError extends Error {
-  constructor() {
-    super('OpenRouter API key is not configured. Please add your key in Options.');
+  constructor(provider: ScoringProvider = 'openrouter') {
+    const providerName = provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+    super(`${providerName} API key is not configured. Please add your key in Options.`);
     this.name = 'MissingApiKeyError';
   }
 }
 
 export class RateLimitError extends Error {
   constructor(
-    message = 'OpenRouter rate limit reached (HTTP 429).',
+    message = 'API rate limit reached (HTTP 429).',
     public isUpstreamModelLimit = false
   ) {
     super(message);
@@ -35,12 +37,13 @@ export type FetchLike = typeof fetch;
 
 export interface OpenRouterClientOptions {
   fetchFn?: FetchLike;
-  /** Minimum delay in ms between consecutive requests to stay under ~20 req/min (default 3100ms) */
+  /** Minimum delay in ms between consecutive requests (default: 3100ms for OpenRouter, 4100ms for Gemini) */
   minIntervalMs?: number;
   sleepFn?: (ms: number) => Promise<void>;
 }
 
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+export const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+export const GEMINI_OPENAI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
 export function sanitizeApiKey(rawKey: string): string {
   let k = rawKey.trim();
@@ -62,19 +65,19 @@ export function sanitizeApiKey(rawKey: string): string {
 
 export class OpenRouterClient {
   private fetchFn: FetchLike;
-  private minIntervalMs: number;
+  private customMinIntervalMs?: number;
   private sleepFn: (ms: number) => Promise<void>;
   private lastRequestTime = 0;
 
   constructor(options: OpenRouterClientOptions = {}) {
     this.fetchFn = options.fetchFn ?? ((...args) => fetch(...args));
-    this.minIntervalMs = options.minIntervalMs ?? 3100;
+    this.customMinIntervalMs = options.minIntervalMs;
     this.sleepFn =
       options.sleepFn ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
   /**
-   * Sends a single chat completion request to OpenRouter.
+   * Sends a single chat completion request to OpenRouter or Google Gemini.
    * Refuses to send if apiKey is empty.
    */
   async chatCompletion(params: {
@@ -85,19 +88,29 @@ export class OpenRouterClient {
     useJsonMode?: boolean;
     signal?: AbortSignal;
     timeoutMs?: number;
+    provider?: ScoringProvider;
+    endpointUrl?: string;
+    minIntervalMs?: number;
   }): Promise<string> {
     const trimmedKey = sanitizeApiKey(params.apiKey);
+    const provider: ScoringProvider =
+      params.provider ?? (trimmedKey.startsWith('AIzaSy') ? 'gemini' : 'openrouter');
+
     if (!trimmedKey) {
-      throw new MissingApiKeyError();
+      throw new MissingApiKeyError(provider);
     }
+
+    const defaultInterval = provider === 'gemini' ? 4100 : 3100;
+    const interval =
+      params.minIntervalMs ?? this.customMinIntervalMs ?? defaultInterval;
 
     const now = Date.now();
     const elapsed = now - this.lastRequestTime;
-    if (this.lastRequestTime > 0 && elapsed < this.minIntervalMs) {
+    if (this.lastRequestTime > 0 && elapsed < interval) {
       if (params.signal?.aborted) {
         throw new Error('Scoring cancelled');
       }
-      await this.sleepFn(this.minIntervalMs - elapsed);
+      await this.sleepFn(interval - elapsed);
       if (params.signal?.aborted) {
         throw new Error('Scoring cancelled');
       }
@@ -136,9 +149,14 @@ export class OpenRouterClient {
       params.signal.addEventListener('abort', onUserAbort, { once: true });
     }
 
+    const endpointUrl =
+      params.endpointUrl ??
+      (provider === 'gemini' ? GEMINI_OPENAI_URL : OPENROUTER_URL);
+    const providerLabel = provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+
     let response: Response;
     try {
-      response = await this.fetchFn(OPENROUTER_URL, {
+      response = await this.fetchFn(endpointUrl, {
         method: 'POST',
         credentials: 'omit',
         headers: {
@@ -185,7 +203,7 @@ export class OpenRouterClient {
       throw new RateLimitError(
         detail
           ? `HTTP 429 (${params.model}): ${detail}`
-          : `OpenRouter rate limit reached (HTTP 429 on ${params.model}).`,
+          : `${providerLabel} rate limit reached (HTTP 429 on ${params.model}).`,
         isJson429
       );
     }
@@ -222,7 +240,7 @@ export class OpenRouterClient {
         throw new ModelUnavailableError(
           params.model,
           401,
-          `OpenRouter rejected API key (${masked}, length ${trimmedKey.length}) with HTTP 401: ${errText || 'User not found'}`
+          `${providerLabel} rejected API key (${masked}, length ${trimmedKey.length}) with HTTP 401: ${errText || 'User not found'}`
         );
       }
       throw new ModelUnavailableError(params.model, response.status, errText);
@@ -294,17 +312,19 @@ export async function runScoringJob(params: {
   batchSize?: number;
   primaryModel?: string;
   fallbackModels?: string[];
+  provider?: ScoringProvider;
   signal?: AbortSignal;
   onProgress?: (progress: ScoringRunProgress) => void;
 }): Promise<ScoringRunResult> {
   const { videos, goals, store, client, signal, onProgress } = params;
 
-  const apiKey = await store.getApiKey();
+  const settings = await store.getSettings();
+  const provider = params.provider ?? settings.provider ?? 'openrouter';
+  const apiKey = (await store.getActiveApiKey()) || (await store.getApiKey(provider));
   if (!apiKey) {
-    throw new MissingApiKeyError();
+    throw new MissingApiKeyError(provider);
   }
 
-  const settings = await store.getSettings();
   const batchSize = params.batchSize ?? settings.batchSize ?? 20;
   const models = [
     params.primaryModel ?? settings.primaryModel,
@@ -333,6 +353,7 @@ export async function runScoringJob(params: {
           model,
           system,
           user,
+          provider,
           signal,
         });
         activeModelIndex = i;
@@ -516,6 +537,7 @@ export async function generateGoalCopilotReply(params: {
   currentGoals: Goal[];
   userMessage: string;
   history?: GoalCopilotMessage[];
+  provider?: ScoringProvider;
 }): Promise<GoalCopilotResult> {
   const currentGoalsJson = JSON.stringify(params.currentGoals, null, 2);
 
@@ -559,6 +581,7 @@ Instructions:
     system: systemPrompt,
     user: userPrompt,
     useJsonMode: true,
+    provider: params.provider,
   });
 
   let clean = raw.trim();

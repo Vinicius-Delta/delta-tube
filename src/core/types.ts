@@ -4,6 +4,8 @@ export type QueuePriority = 'relevance' | 'most_recent_published' | 'most_recent
 
 export type ApplyPacing = 'Fast' | 'Moderate' | 'Slow';
 
+export type ScoringProvider = 'openrouter' | 'gemini';
+
 export interface Video {
   id: string;
   title: string;
@@ -46,6 +48,7 @@ export interface Override {
 }
 
 export interface Settings {
+  provider: ScoringProvider;
   goals: Goal[];
   mode: MoodMode;
   queuePriority: QueuePriority;
@@ -80,7 +83,28 @@ export interface QueueResult {
   goalMinutesTotal: Record<string, number>;
 }
 
+export const defaultGeminiSettings = {
+  primaryModel: 'gemini-2.5-flash',
+  fallbackModels: [
+    'gemini-1.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-pro',
+  ],
+};
+
+export const defaultOpenRouterSettings = {
+  primaryModel: 'openrouter/free',
+  fallbackModels: [
+    'google/gemma-4-26b-a4b-it:free',
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'liquid/lfm-2.5-2.6b:free',
+  ],
+};
+
 export const defaultSettings: Settings = {
+  provider: 'openrouter',
   goals: [],
   mode: 'Balanced',
   queuePriority: 'relevance',

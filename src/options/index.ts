@@ -1,5 +1,7 @@
 import {
   ApplyPacing,
+  defaultGeminiSettings,
+  defaultOpenRouterSettings,
   defaultSettings,
   diffGoals,
   Goal,
@@ -7,6 +9,7 @@ import {
   MoodMode,
   normalizeGoalWeights,
   QueuePriority,
+  ScoringProvider,
   Settings,
 } from '../core';
 import { maskApiKey } from '../background/orchestrator';
@@ -15,6 +18,7 @@ export interface CopilotSendParams {
   message: string;
   currentGoals: Goal[];
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  provider?: ScoringProvider;
 }
 
 export interface OptionsControllerDeps {
@@ -32,7 +36,8 @@ export interface OptionsControllerDeps {
     maskedApiKey: string;
   }>;
   testApiKey?: (
-    candidateKey?: string
+    candidateKey?: string,
+    provider?: ScoringProvider
   ) => Promise<{ ok: boolean; error?: string; info?: string }>;
   sendCopilotMessage?: (
     params: CopilotSendParams
@@ -174,6 +179,13 @@ export async function mountOptionsPage(
     for (const w of weightNormalized) {
       pctMap.set(w.id, w.percentage);
     }
+    const providerLabel =
+      draftSettings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+    const keyPlaceholder = state.hasApiKey
+      ? 'Enter a new key to replace saved key'
+      : draftSettings.provider === 'gemini'
+      ? 'AIzaSy...'
+      : 'sk-or-v1-...';
 
     container.innerHTML = `
       <h1>DeltaTube Prioritizer — Options</h1>
@@ -197,7 +209,7 @@ export async function mountOptionsPage(
                 ? `
               <div style="padding: 12px 12px 0 12px;">
                 <div class="copilot-warning-banner" id="copilot-no-key-warning">
-                  <strong>OpenRouter Key Needed:</strong> Enter and test your API key in Section 2 to chat with Goal Copilot. You can still configure goals manually on the right.
+                  <strong>${providerLabel} Key Needed:</strong> Enter and test your API key in Section 2 to chat with Goal Copilot. You can still configure goals manually on the right.
                 </div>
               </div>
             `
@@ -277,14 +289,21 @@ export async function mountOptionsPage(
       </section>
 
       <section id="provider-section">
-        <h2>2. Scoring Provider (OpenRouter)</h2>
+        <h2>2. Scoring Provider (${providerLabel})</h2>
         <div class="privacy-notice" id="data-sharing-notice">
-          <strong>Data-Sharing & Privacy Notice:</strong> When scoring videos, video titles, channels, description excerpts, and your goal descriptions are sent to <strong>OpenRouter</strong> and its configured model providers, which may log them according to their terms. Your API key is stored only in this extension's local storage and is never exposed to YouTube pages.
+          <strong>Data-Sharing & Privacy Notice:</strong> When scoring videos, video titles, channels, description excerpts, and your goal descriptions are sent to <strong>${providerLabel}</strong> and its configured model providers, which may log them according to their terms. Your API key is stored only in this extension's local storage and is never exposed to YouTube pages.
         </div>
         <div class="field-row">
+          <label style="max-width: 180px;">
+            Provider
+            <select id="provider-select">
+              <option value="openrouter" ${draftSettings.provider === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
+              <option value="gemini" ${draftSettings.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
+            </select>
+          </label>
           <label>
-            OpenRouter API Key
-            <input type="password" id="api-key-input" value="${escapeAttr(draftApiKey)}" placeholder="${state.hasApiKey ? 'Enter a new key to replace saved key' : 'sk-or-v1-...'}" autocomplete="off" />
+            ${providerLabel} API Key
+            <input type="password" id="api-key-input" value="${escapeAttr(draftApiKey)}" placeholder="${keyPlaceholder}" autocomplete="off" />
           </label>
           <div style="min-width: 220px; font-size: 0.85rem; display: flex; flex-direction: column; gap: 6px;">
             <div>Saved Key: <code id="masked-key-display">${state.hasApiKey ? escapeHtml(state.maskedApiKey) : 'Not configured'}</code></div>
@@ -398,10 +417,60 @@ export async function mountOptionsPage(
         }
       });
     });
+    const providerEl = container.querySelector<HTMLSelectElement>('#provider-select');
+    if (providerEl) {
+      providerEl.addEventListener('change', () => {
+        const newProvider = providerEl.value as ScoringProvider;
+        if (newProvider !== draftSettings.provider) {
+          draftSettings.provider = newProvider;
+          if (newProvider === 'gemini') {
+            if (
+              !draftSettings.primaryModel ||
+              draftSettings.primaryModel === defaultOpenRouterSettings.primaryModel
+            ) {
+              draftSettings.primaryModel = defaultGeminiSettings.primaryModel;
+              draftSettings.fallbackModels = [...defaultGeminiSettings.fallbackModels];
+            }
+          } else if (newProvider === 'openrouter') {
+            if (
+              !draftSettings.primaryModel ||
+              draftSettings.primaryModel === defaultGeminiSettings.primaryModel
+            ) {
+              draftSettings.primaryModel = defaultOpenRouterSettings.primaryModel;
+              draftSettings.fallbackModels = [...defaultOpenRouterSettings.fallbackModels];
+            }
+          }
+          render();
+        }
+      });
+    }
+
     const apiKeyEl = container.querySelector<HTMLInputElement>('#api-key-input');
     if (apiKeyEl) {
       apiKeyEl.addEventListener('input', () => {
         draftApiKey = apiKeyEl.value;
+        const trimmed = draftApiKey.trim();
+        if (trimmed.startsWith('AIzaSy') && draftSettings.provider !== 'gemini') {
+          draftSettings.provider = 'gemini';
+          if (
+            !draftSettings.primaryModel ||
+            draftSettings.primaryModel === defaultOpenRouterSettings.primaryModel
+          ) {
+            draftSettings.primaryModel = defaultGeminiSettings.primaryModel;
+            draftSettings.fallbackModels = [...defaultGeminiSettings.fallbackModels];
+          }
+          render();
+        } else if (trimmed.startsWith('sk-or-') && draftSettings.provider !== 'openrouter') {
+          draftSettings.provider = 'openrouter';
+          if (
+            !draftSettings.primaryModel ||
+            draftSettings.primaryModel === defaultGeminiSettings.primaryModel
+          ) {
+            draftSettings.primaryModel = defaultOpenRouterSettings.primaryModel;
+            draftSettings.fallbackModels = [...defaultOpenRouterSettings.fallbackModels];
+          }
+          render();
+        }
       });
     }
 
@@ -414,6 +483,10 @@ export async function mountOptionsPage(
   };
 
   const collectFormValues = () => {
+    const providerEl = container.querySelector<HTMLSelectElement>('#provider-select');
+    if (providerEl) {
+      draftSettings.provider = providerEl.value as ScoringProvider;
+    }
     const apiKeyEl = container.querySelector<HTMLInputElement>('#api-key-input');
     if (apiKeyEl) {
       draftApiKey = apiKeyEl.value;
@@ -609,13 +682,15 @@ export async function mountOptionsPage(
         state = await deps.saveState(draftSettings, typedKey);
         draftApiKey = '';
       }
-      keyTestMessage = 'Testing connection to OpenRouter...';
+      const providerLabel =
+        draftSettings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+      keyTestMessage = `Testing connection to ${providerLabel}...`;
       keyTestError = false;
       render();
-      const res = await deps.testApiKey(typedKey);
+      const res = await deps.testApiKey(typedKey, draftSettings.provider);
       if (res.ok) {
         keyTestError = false;
-        keyTestMessage = `Key verified with OpenRouter! ${res.info ?? ''}`;
+        keyTestMessage = `Key verified with ${providerLabel}! ${res.info ?? ''}`;
       } else {
         keyTestError = true;
         keyTestMessage = res.error ?? 'Key verification failed.';
@@ -630,10 +705,12 @@ export async function mountOptionsPage(
       draftApiKey = '';
       statusMessage = 'Settings saved!';
       if (newKey && deps.testApiKey) {
-        const res = await deps.testApiKey(newKey);
+        const providerLabel =
+          draftSettings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+        const res = await deps.testApiKey(newKey, draftSettings.provider);
         if (res.ok) {
           keyTestError = false;
-          keyTestMessage = `Key verified with OpenRouter! ${res.info ?? ''}`;
+          keyTestMessage = `Key verified with ${providerLabel}! ${res.info ?? ''}`;
         } else {
           keyTestError = true;
           keyTestMessage = res.error ?? 'Key verification failed.';
@@ -683,10 +760,11 @@ if (typeof document !== 'undefined') {
           maskedApiKey: st?.maskedApiKey ?? (newApiKey ? maskApiKey(newApiKey) : ''),
         };
       },
-      async testApiKey(candidateKey) {
+      async testApiKey(candidateKey, provider) {
         return chrome.runtime.sendMessage({
           type: 'TEST_API_KEY',
           apiKey: candidateKey,
+          provider,
         });
       },
       async sendCopilotMessage(params) {
@@ -695,6 +773,7 @@ if (typeof document !== 'undefined') {
           message: params.message,
           currentGoals: params.currentGoals,
           history: params.history,
+          provider: params.provider,
         });
       },
     });

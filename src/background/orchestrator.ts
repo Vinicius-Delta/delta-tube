@@ -7,6 +7,7 @@ import {
   QueuePriority,
   QueueResult,
   ScoreRecord,
+  ScoringProvider,
   Settings,
   Video,
 } from '../core';
@@ -36,6 +37,10 @@ export interface PrioritizerStatus {
   settings: Settings;
   hasApiKey: boolean;
   maskedApiKey: string;
+  maskedOpenRouterApiKey?: string;
+  maskedGeminiApiKey?: string;
+  hasOpenRouterKey?: boolean;
+  hasGeminiKey?: boolean;
   preview: QueueResult | null;
   modelScores: Record<string, ScoreRecord>;
   effectiveScores: Record<string, ScoreRecord>;
@@ -120,7 +125,9 @@ export class BackgroundOrchestrator {
     const videos = await this.store.getVideos();
     const runtimeState = await this.store.getRuntimeState();
     const settings = await this.store.getSettings();
-    const apiKey = await this.store.getApiKey();
+    const apiKey = await this.store.getActiveApiKey();
+    const openRouterApiKey = await this.store.getOpenRouterApiKey();
+    const geminiApiKey = await this.store.getGeminiApiKey();
     const currentHash = goalsHash(settings.goals);
 
     const modelScores = await this.store.getValidScores(settings.goals);
@@ -162,6 +169,10 @@ export class BackgroundOrchestrator {
       settings,
       hasApiKey: Boolean(apiKey),
       maskedApiKey: maskApiKey(apiKey),
+      hasOpenRouterKey: Boolean(openRouterApiKey),
+      hasGeminiKey: Boolean(geminiApiKey),
+      maskedOpenRouterApiKey: maskApiKey(openRouterApiKey),
+      maskedGeminiApiKey: maskApiKey(geminiApiKey),
       preview,
       modelScores,
       effectiveScores,
@@ -354,7 +365,8 @@ export class BackgroundOrchestrator {
         const nextSettings = message.settings as Settings;
         await this.store.saveSettings(nextSettings);
         if (typeof message.newApiKey === 'string' && message.newApiKey.trim()) {
-          await this.store.setApiKey(message.newApiKey.trim());
+          const provider = (message.provider as ScoringProvider) || nextSettings.provider;
+          await this.store.setApiKey(message.newApiKey.trim(), provider);
         }
         await this.store.saveRuntimeState({
           lastError: undefined,
@@ -365,31 +377,57 @@ export class BackgroundOrchestrator {
       }
 
       case 'TEST_API_KEY': {
-        const candidateRaw =
+        const settings = await this.store.getSettings();
+        let provider = message.provider as ScoringProvider | undefined;
+        let candidateRaw =
           typeof message.apiKey === 'string' && message.apiKey.trim()
             ? message.apiKey
-            : await this.store.getApiKey();
+            : await this.store.getActiveApiKey();
         const key = candidateRaw.trim();
         if (!key) {
           return { ok: false, error: 'No API key configured.' };
         }
+
+        if (!provider) {
+          provider = key.startsWith('AIzaSy') ? 'gemini' : (settings.provider || 'openrouter');
+        }
+
         try {
-          const r = await fetch('https://openrouter.ai/api/v1/key', {
-            method: 'GET',
-            credentials: 'omit',
-            headers: {
-              Authorization: `Bearer ${key}`,
-            },
-          });
-          const bodyText = await r.text();
-          if (!r.ok) {
-            return {
-              ok: false,
-              error: `OpenRouter rejected key (${maskApiKey(key)}, length ${key.length}) with HTTP ${r.status}: ${bodyText}`,
-            };
+          if (provider === 'gemini') {
+            const r = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
+              {
+                method: 'GET',
+                credentials: 'omit',
+              }
+            );
+            const bodyText = await r.text();
+            if (!r.ok) {
+              return {
+                ok: false,
+                error: `Google Gemini rejected key (${maskApiKey(key)}, length ${key.length}) with HTTP ${r.status}: ${bodyText}`,
+              };
+            }
+            await this.store.saveRuntimeState({ lastError: undefined });
+            return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
+          } else {
+            const r = await fetch('https://openrouter.ai/api/v1/key', {
+              method: 'GET',
+              credentials: 'omit',
+              headers: {
+                Authorization: `Bearer ${key}`,
+              },
+            });
+            const bodyText = await r.text();
+            if (!r.ok) {
+              return {
+                ok: false,
+                error: `OpenRouter rejected key (${maskApiKey(key)}, length ${key.length}) with HTTP ${r.status}: ${bodyText}`,
+              };
+            }
+            await this.store.saveRuntimeState({ lastError: undefined });
+            return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
           }
-          await this.store.saveRuntimeState({ lastError: undefined });
-          return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
         } catch (err) {
           return {
             ok: false,
@@ -399,15 +437,18 @@ export class BackgroundOrchestrator {
       }
 
       case 'GOAL_COPILOT_MESSAGE': {
-        const key = await this.store.getApiKey();
+        const settings = await this.store.getSettings();
+        const provider = (message.provider as ScoringProvider) || settings.provider || 'openrouter';
+        const key = await this.store.getActiveApiKey();
         if (!key) {
+          const providerLabel = provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
           return {
             ok: false,
-            error: 'No OpenRouter API key configured. Please configure your key in Options.',
+            error: `No ${providerLabel} API key configured. Please configure your key in Options.`,
           };
         }
-        const settings = await this.store.getSettings();
-        const model = settings.primaryModel || 'google/gemini-2.5-flash';
+        const defaultModel = provider === 'gemini' ? 'gemini-2.5-flash' : 'google/gemini-2.5-flash';
+        const model = settings.primaryModel || defaultModel;
         const currentGoals = Array.isArray(message.currentGoals)
           ? (message.currentGoals as Goal[])
           : settings.goals;
@@ -425,6 +466,7 @@ export class BackgroundOrchestrator {
             currentGoals,
             userMessage,
             history,
+            provider,
           });
           return { ok: true, data };
         } catch (err) {

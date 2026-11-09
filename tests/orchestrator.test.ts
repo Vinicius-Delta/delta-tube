@@ -320,5 +320,75 @@ describe('7.1 Background orchestrator message handlers', () => {
     const msgState = msgRes.state as typeof newState;
     expect(msgState.preview?.queue[0].video.id).toBe('v_old_high');
   });
+
+  it('TEST_API_KEY handles Gemini and OpenRouter providers', async () => {
+    const store = new ScoreStore(createMockStorage());
+    const orchestrator = new BackgroundOrchestrator(store);
+
+    const originalFetch = globalThis.fetch;
+    const fetchCalls: Array<{ url: string; headers?: HeadersInit }> = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCalls.push({ url: String(input), headers: init?.headers });
+      return new Response('{"ok": true}', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    try {
+      // Test Gemini key
+      const geminiRes = await orchestrator.handleMessage({
+        type: 'TEST_API_KEY',
+        apiKey: 'AIzaSyTestKey123',
+        provider: 'gemini',
+      });
+      expect(geminiRes.ok).toBe(true);
+      expect(fetchCalls[0].url).toContain('generativelanguage.googleapis.com');
+      expect(fetchCalls[0].url).toContain('key=AIzaSyTestKey123');
+
+      // Test OpenRouter key
+      const openRouterRes = await orchestrator.handleMessage({
+        type: 'TEST_API_KEY',
+        apiKey: 'sk-or-v1-my-key',
+        provider: 'openrouter',
+      });
+      expect(openRouterRes.ok).toBe(true);
+      expect(fetchCalls[1].url).toBe('https://openrouter.ai/api/v1/key');
+      expect((fetchCalls[1].headers as Record<string, string>)?.['Authorization']).toBe(
+        'Bearer sk-or-v1-my-key'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('GOAL_COPILOT_MESSAGE delegates to active provider and model', async () => {
+    const store = new ScoreStore(createMockStorage());
+    await store.setGeminiApiKey('AIzaSyGeminiCopilotKey');
+    await store.saveSettings({
+      ...defaultSettings,
+      provider: 'gemini',
+      primaryModel: 'gemini-2.5-flash',
+      goals: [{ id: 'g1', name: 'Rust', description: 'Rust programming', weight: 1 }],
+    });
+
+    let calledProvider: string | undefined;
+    const clientMock = {
+      chatCompletion: vi.fn(async (params: any) => {
+        calledProvider = params.provider;
+        return JSON.stringify({
+          reply: 'Great choice focusing on Rust!',
+        });
+      }),
+    } as unknown as OpenRouterClient;
+
+    const orchestrator = new BackgroundOrchestrator(store, clientMock);
+
+    const res = await orchestrator.handleMessage({
+      type: 'GOAL_COPILOT_MESSAGE',
+      message: 'Help me adjust my goals',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(calledProvider).toBe('gemini');
+  });
 });
 

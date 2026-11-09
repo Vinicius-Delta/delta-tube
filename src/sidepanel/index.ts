@@ -156,7 +156,7 @@ export async function mountSidePanel(
 
         ${state.missingApiKey
         ? `<div class="alert alert-warn" id="missing-key-prompt">
-                OpenRouter API key not configured. Add your key in Options before scoring.
+                ${state.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} API key not configured. Add your key in Options before scoring.
                 <div style="margin-top: 6px;"><button type="button" class="secondary open-options-action-btn">Configure API Key</button></div>
               </div>`
         : ''
@@ -204,7 +204,7 @@ export async function mountSidePanel(
         ${scoringActive
         ? `<div style="margin-top: 8px;" id="scoring-progress-box">
                 <div style="font-size: 0.78rem; color: var(--accent);">
-                  Scoring batches via OpenRouter (${escapeHtml(state.settings.primaryModel)})... ${state.scoredCount} scored, ${state.pendingCount} remaining
+                  Scoring batches via ${state.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} (${escapeHtml(state.settings.primaryModel)})... ${state.scoredCount} scored, ${state.pendingCount} remaining
                 </div>
                 <div class="progress-bar-outer">
                   <div class="progress-bar-inner" style="width: ${totalVideos > 0

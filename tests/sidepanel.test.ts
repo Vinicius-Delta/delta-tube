@@ -569,6 +569,36 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
 describe('formatApplySummary: honest apply results', () => {
   const base = { cancelled: false, skippedVideoIds: [] as string[], failedVideoIds: [] as string[] };
 
+  it('shows provider-specific missing key prompt for Google Gemini and OpenRouter', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({
+      ...defaultSettings,
+      provider: 'gemini',
+      goals: [{ id: 'g1', name: 'Rust', description: 'desc', weight: 1 }],
+    });
+    const orchestrator = new BackgroundOrchestrator(store);
+
+    await mountSidePanel(container, {
+      getState: () => orchestrator.getStatusAndPreview(),
+      readList: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      scorePending: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      applyQueue: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      saveOverride: async () => orchestrator.getStatusAndPreview(),
+      clearOverride: async () => orchestrator.getStatusAndPreview(),
+      changeMode: async () => orchestrator.getStatusAndPreview(),
+      changePriority: async () => orchestrator.getStatusAndPreview(),
+      cancelApply: async () => {},
+      openOptions: () => {},
+    });
+
+    const alertEl = container.querySelector('#missing-key-prompt');
+    expect(alertEl).not.toBeNull();
+    expect(alertEl?.textContent).toContain('Google Gemini API key not configured');
+  });
+
   it('some videos skipped: shows moved and skipped counts and does not claim full success', () => {
     const msg = formatApplySummary({
       ...base,

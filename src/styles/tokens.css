@@ -89,6 +89,8 @@
   --danger-hover: var(--dt-status-danger-hover);
   --danger-bg: var(--dt-status-danger-subtle);
   --danger-border: var(--dt-status-danger-border);
+  --success: var(--dt-goal-useful);
+  --success-bg: var(--dt-goal-useful-subtle);
   --radius-sm: var(--dt-radius-sm);
   --radius-md: var(--dt-radius-md);
   --radius-lg: var(--dt-radius-lg);

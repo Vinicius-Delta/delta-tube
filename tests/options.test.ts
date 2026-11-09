@@ -319,5 +319,76 @@ describe('8.1 - 8.3 Options page UI', () => {
     expect(storedSettings.goals[0].name).toBe('Rust Systems');
     expect(storedSettings.goals[1].description).toBe('TypeScript 5.x performance and generics');
   });
+
+  it('implements smart key auto-detection on paste and provider switching in options', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    let storedSettings: Settings = {
+      ...defaultSettings,
+      provider: 'openrouter',
+    };
+    let testedProvider: string | undefined;
+
+    await mountOptionsPage(container, {
+      async loadState() {
+        return {
+          settings: storedSettings,
+          hasApiKey: false,
+          maskedApiKey: '',
+        };
+      },
+      async saveState(s, newKey) {
+        storedSettings = s;
+        return {
+          settings: s,
+          hasApiKey: Boolean(newKey),
+          maskedApiKey: newKey ? '••••••••' : '',
+        };
+      },
+      async testApiKey(_key, provider) {
+        testedProvider = provider;
+        return { ok: true, info: 'valid' };
+      },
+    });
+
+    // Initial provider is openrouter
+    const providerSelect = container.querySelector<HTMLSelectElement>('#provider-select')!;
+    expect(providerSelect.value).toBe('openrouter');
+    expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('OpenRouter');
+
+    // Paste Gemini key starting with AIzaSy
+    const apiKeyInput = container.querySelector<HTMLInputElement>('#api-key-input')!;
+    apiKeyInput.value = 'AIzaSyGoogleGeminiKey12345';
+    apiKeyInput.dispatchEvent(new Event('input'));
+
+    // Verify auto-switched to gemini
+    expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('gemini');
+    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-2.5-flash');
+    expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('Google Gemini');
+
+    // Test key passes 'gemini' provider
+    container.querySelector<HTMLButtonElement>('#test-api-key-btn')!.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(testedProvider).toBe('gemini');
+
+    // Now paste OpenRouter key starting with sk-or-
+    const newApiKeyInput = container.querySelector<HTMLInputElement>('#api-key-input')!;
+    newApiKeyInput.value = 'sk-or-v1-test-key-56789';
+    newApiKeyInput.dispatchEvent(new Event('input'));
+
+    // Verify auto-switched to openrouter
+    expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('openrouter');
+    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('openrouter/free');
+    expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('OpenRouter');
+
+    // Manually switch back to gemini via dropdown
+    const selectEl = container.querySelector<HTMLSelectElement>('#provider-select')!;
+    selectEl.value = 'gemini';
+    selectEl.dispatchEvent(new Event('change'));
+
+    expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('gemini');
+    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-2.5-flash');
+  });
 });
 
