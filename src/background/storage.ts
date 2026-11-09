@@ -99,9 +99,12 @@ export class ScoreStore {
         ? mergedFallbacks
         : [...defaultSettings.fallbackModels];
 
+    const queuePriority = saved?.queuePriority ?? defaultSettings.queuePriority;
+
     return {
       ...defaultSettings,
       ...saved,
+      queuePriority,
       primaryModel,
       goals: saved?.goals ? [...saved.goals] : [...defaultSettings.goals],
       fallbackModels,

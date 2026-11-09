@@ -3,6 +3,7 @@ import {
   MoodMode,
   QueueItem,
   QueueLane,
+  QueuePriority,
   QueueResult,
   ScoreRecord,
   Settings,
@@ -167,15 +168,69 @@ export function rankGoalsByDeficit(
 }
 
 /**
+ * Comparator for candidates within a banded quality tier according to active QueuePriority.
+ */
+function compareCandidates(
+  a: ScoredCandidate,
+  b: ScoredCandidate,
+  priority: QueuePriority,
+  lane: 'useful' | 'fun',
+  goalId?: string,
+  goals?: Goal[]
+): number {
+  if (priority === 'most_recent_published') {
+    const pubA = a.video.publishedAt ?? 0;
+    const pubB = b.video.publishedAt ?? 0;
+    if (pubB !== pubA) {
+      return pubB - pubA;
+    }
+  } else if (priority === 'most_recent_added') {
+    const addedA = a.video.addedAt ?? a.video.position;
+    const addedB = b.video.addedAt ?? b.video.position;
+    if (addedB !== addedA) {
+      return addedB - addedA;
+    }
+  } else if (priority === 'most_popular') {
+    const viewsA = a.video.viewCount ?? 0;
+    const viewsB = b.video.viewCount ?? 0;
+    if (viewsB !== viewsA) {
+      return viewsB - viewsA;
+    }
+  }
+
+  // Fallback to score / relevance strategy
+  if (lane === 'useful' && goalId) {
+    const relA = a.score.relevance[goalId] ?? 0;
+    const relB = b.score.relevance[goalId] ?? 0;
+    if (relB !== relA) return relB - relA;
+    if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
+  } else {
+    // lane === 'fun'
+    if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
+    const maxRelA = goals ? maxGoalRelevance(a.score, goals) : 0;
+    const maxRelB = goals ? maxGoalRelevance(b.score, goals) : 0;
+    if (maxRelB !== maxRelA) return maxRelB - maxRelA;
+  }
+
+  // Tie-breaker: original Watch Later position ASC, then ID
+  if (a.video.position !== b.video.position) {
+    return a.video.position - b.video.position;
+  }
+  return a.video.id.localeCompare(b.video.id);
+}
+
+/**
  * Picks the best candidate for a given goal sub-lane.
- * Highest relevance for `goalId`, breaking ties by highest fun, then original Watch Later position, then id.
+ * Partitions eligible candidates into High (8–10) and Medium (threshold–7) bands,
+ * and sorts within the highest non-empty band by active QueuePriority.
  */
 export function pickBestForGoal(
   candidates: ScoredCandidate[],
   goalId: string,
   relevanceThreshold: number,
   currentQueue: QueueItem[],
-  enforceThemeRule: boolean
+  enforceThemeRule: boolean,
+  priority: QueuePriority = 'relevance'
 ): ScoredCandidate | undefined {
   const eligible = candidates.filter((c) => {
     if (!isEligibleForGoal(c.score, goalId, relevanceThreshold)) return false;
@@ -185,30 +240,28 @@ export function pickBestForGoal(
 
   if (eligible.length === 0) return undefined;
 
-  eligible.sort((a, b) => {
-    const relA = a.score.relevance[goalId] ?? 0;
-    const relB = b.score.relevance[goalId] ?? 0;
-    if (relB !== relA) return relB - relA;
-    if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
-    if (a.video.position !== b.video.position) {
-      return a.video.position - b.video.position;
-    }
-    return a.video.id.localeCompare(b.video.id);
-  });
+  const highBand = eligible.filter(
+    (c) => (c.score.relevance[goalId] ?? 0) >= 8
+  );
+  const pool = highBand.length > 0 ? highBand : eligible;
 
-  return eligible[0];
+  pool.sort((a, b) => compareCandidates(a, b, priority, 'useful', goalId));
+
+  return pool[0];
 }
 
 /**
  * Picks the best candidate for a fun slot.
- * Highest fun score, breaking ties by highest relevance across goals, then original position, then id.
+ * Partitions eligible candidates into High (8–10) and Medium (threshold–7) bands,
+ * and sorts within the highest non-empty band by active QueuePriority.
  */
 export function pickBestForFun(
   candidates: ScoredCandidate[],
   goals: Goal[],
   funThreshold: number,
   currentQueue: QueueItem[],
-  enforceThemeRule: boolean
+  enforceThemeRule: boolean,
+  priority: QueuePriority = 'relevance'
 ): ScoredCandidate | undefined {
   const eligible = candidates.filter((c) => {
     if (!isEligibleForFun(c.score, funThreshold)) return false;
@@ -218,18 +271,14 @@ export function pickBestForFun(
 
   if (eligible.length === 0) return undefined;
 
-  eligible.sort((a, b) => {
-    if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
-    const maxRelA = maxGoalRelevance(a.score, goals);
-    const maxRelB = maxGoalRelevance(b.score, goals);
-    if (maxRelB !== maxRelA) return maxRelB - maxRelA;
-    if (a.video.position !== b.video.position) {
-      return a.video.position - b.video.position;
-    }
-    return a.video.id.localeCompare(b.video.id);
-  });
+  const highBand = eligible.filter((c) => c.score.fun >= 8);
+  const pool = highBand.length > 0 ? highBand : eligible;
 
-  return eligible[0];
+  pool.sort((a, b) =>
+    compareCandidates(a, b, priority, 'fun', undefined, goals)
+  );
+
+  return pool[0];
 }
 
 /**
@@ -298,9 +347,10 @@ export function buildQueue(
   settings: Pick<
     Settings,
     'mode' | 'k' | 'relevanceThreshold' | 'funThreshold'
-  >
+  > & { queuePriority?: QueuePriority }
 ): QueueResult {
   const { mode, k, relevanceThreshold, funThreshold } = settings;
+  const queuePriority = settings.queuePriority ?? 'relevance';
 
   // Exclude unscored videos, preserve deterministic ordering
   const scoredPool: ScoredCandidate[] = videos
@@ -344,7 +394,8 @@ export function buildQueue(
           goal.id,
           relevanceThreshold,
           queue,
-          enforceTheme
+          enforceTheme,
+          queuePriority
         );
         if (pick) {
           chosen = pick;
@@ -362,7 +413,8 @@ export function buildQueue(
         goals,
         funThreshold,
         queue,
-        enforceTheme
+        enforceTheme,
+        queuePriority
       );
       if (pick) {
         chosen = pick;

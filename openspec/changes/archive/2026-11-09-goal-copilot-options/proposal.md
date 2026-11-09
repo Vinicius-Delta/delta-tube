@@ -29,3 +29,4 @@ Configuring learning and watch goals with descriptions and proportional weights 
 - **UI**: `src/options/index.html` and `src/options/index.ts` (dual-pane layout for Goals & Weights, chat interface, proposal cards).
 - **Background / Services**: `src/background/orchestrator.ts` or `src/background/openrouter.ts` (helper method for copilot completions returning `{ reply, proposedGoals }`).
 - **Tests**: Unit and integration tests for copilot message handling, diff calculation, and dual-view state synchronization.
+

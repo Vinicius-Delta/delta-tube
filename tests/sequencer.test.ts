@@ -500,3 +500,179 @@ describe('3.7 Cleanup-candidate detection and determinism', () => {
   });
 });
 
+describe('3.8 Queue prioritization strategies and banded tiers', () => {
+  const goals: Goal[] = [
+    { id: 'g1', name: 'Tech', description: 'Tech learning', weight: 1 },
+  ];
+
+  it('most_recent_published prioritizes newer video within the High band (8-10)', () => {
+    const vOldHigh = {
+      ...makeVideo('v_old', 10, 1),
+      publishedAt: 1_000_000,
+    };
+    const vNewHigh = {
+      ...makeVideo('v_new', 10, 2),
+      publishedAt: 2_000_000,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      v_old: { id: 'v_old', theme: 't1', relevance: { g1: 10 }, fun: 2 },
+      v_new: { id: 'v_new', theme: 't2', relevance: { g1: 9 }, fun: 2 },
+    };
+
+    const res = buildQueue([vOldHigh, vNewHigh], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_recent_published',
+    });
+    expect(res.queue).toHaveLength(1);
+    expect(res.queue[0].video.id).toBe('v_new');
+  });
+
+  it('High band takes precedence over Medium band regardless of recency or popularity', () => {
+    const vHighOld = {
+      ...makeVideo('v_high', 10, 1),
+      publishedAt: 1_000,
+      viewCount: 10,
+    };
+    const vMedNew = {
+      ...makeVideo('v_med', 10, 2),
+      publishedAt: 9_999_999,
+      viewCount: 10_000_000,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      v_high: { id: 'v_high', theme: 't1', relevance: { g1: 8 }, fun: 2 },
+      v_med: { id: 'v_med', theme: 't2', relevance: { g1: 6 }, fun: 2 },
+    };
+
+    const resPub = buildQueue([vHighOld, vMedNew], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_recent_published',
+    });
+    expect(resPub.queue[0].video.id).toBe('v_high');
+
+    const resPop = buildQueue([vHighOld, vMedNew], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_popular',
+    });
+    expect(resPop.queue[0].video.id).toBe('v_high');
+  });
+
+  it('most_popular prioritizes higher view count within high band', () => {
+    const vNiche = {
+      ...makeVideo('v_niche', 10, 1),
+      viewCount: 25_000,
+    };
+    const vViral = {
+      ...makeVideo('v_viral', 10, 2),
+      viewCount: 2_500_000,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      v_niche: { id: 'v_niche', theme: 't1', relevance: { g1: 10 }, fun: 2 },
+      v_viral: { id: 'v_viral', theme: 't2', relevance: { g1: 8 }, fun: 2 },
+    };
+
+    const res = buildQueue([vNiche, vViral], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_popular',
+    });
+    expect(res.queue[0].video.id).toBe('v_viral');
+  });
+
+  it('most_recent_added prioritizes explicitly added date and falls back to list position', () => {
+    const vAddedOld = {
+      ...makeVideo('v_old', 10, 1),
+      addedAt: 1_000_000,
+    };
+    const vAddedNew = {
+      ...makeVideo('v_new', 10, 2),
+      addedAt: 2_000_000,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      v_old: { id: 'v_old', theme: 't1', relevance: { g1: 10 }, fun: 2 },
+      v_new: { id: 'v_new', theme: 't2', relevance: { g1: 9 }, fun: 2 },
+    };
+
+    const res = buildQueue([vAddedOld, vAddedNew], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_recent_added',
+    });
+    expect(res.queue[0].video.id).toBe('v_new');
+
+    // Position fallback when addedAt is absent
+    const vPos1 = makeVideo('v_pos1', 10, 1);
+    const vPos5 = makeVideo('v_pos5', 10, 5);
+    const scoresPos: Record<string, ScoreRecord> = {
+      v_pos1: { id: 'v_pos1', theme: 't1', relevance: { g1: 9 }, fun: 2 },
+      v_pos5: { id: 'v_pos5', theme: 't2', relevance: { g1: 9 }, fun: 2 },
+    };
+
+    const resPos = buildQueue([vPos1, vPos5], scoresPos, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'most_recent_added',
+    });
+    expect(resPos.queue[0].video.id).toBe('v_pos5');
+  });
+
+  it('applies banded tier priority to fun lane', () => {
+    const vFunOld = {
+      ...makeVideo('f_old', 10, 1),
+      publishedAt: 100,
+    };
+    const vFunNew = {
+      ...makeVideo('f_new', 10, 2),
+      publishedAt: 200,
+    };
+    const vFunMed = {
+      ...makeVideo('f_med', 10, 3),
+      publishedAt: 999,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      f_old: { id: 'f_old', theme: 't1', relevance: { g1: 1 }, fun: 10 },
+      f_new: { id: 'f_new', theme: 't2', relevance: { g1: 1 }, fun: 8 },
+      f_med: { id: 'f_med', theme: 't3', relevance: { g1: 1 }, fun: 6 },
+    };
+
+    // Chill mode: slot 1 is useful (empty -> falls to fun), slot 2 is fun
+    const res = buildQueue([vFunOld, vFunNew, vFunMed], scores, goals, {
+      ...baseSettings,
+      mode: 'Chill',
+      k: 2,
+      queuePriority: 'most_recent_published',
+    });
+
+    // High band (f_old fun 10, f_new fun 8) beats medium band (f_med fun 6)
+    // Within high band, f_new (publishedAt 200) beats f_old (publishedAt 100)
+    expect(res.queue[0].video.id).toBe('f_new');
+    expect(res.queue[1].video.id).toBe('f_old');
+  });
+
+  it('relevance priority sorts by pure score within the band', () => {
+    const vScore8 = {
+      ...makeVideo('v_8', 10, 1),
+      publishedAt: 999_999,
+      viewCount: 10_000_000,
+    };
+    const vScore10 = {
+      ...makeVideo('v_10', 10, 2),
+      publishedAt: 1,
+      viewCount: 1,
+    };
+    const scores: Record<string, ScoreRecord> = {
+      v_8: { id: 'v_8', theme: 't1', relevance: { g1: 8 }, fun: 2 },
+      v_10: { id: 'v_10', theme: 't2', relevance: { g1: 10 }, fun: 2 },
+    };
+
+    const res = buildQueue([vScore8, vScore10], scores, goals, {
+      ...baseSettings,
+      k: 1,
+      queuePriority: 'relevance',
+    });
+    expect(res.queue[0].video.id).toBe('v_10');
+  });
+});
+

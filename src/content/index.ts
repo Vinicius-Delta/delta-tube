@@ -49,6 +49,10 @@ export function setupContentScriptMessaging(): void {
           const result = await runApplyLoop({
             queueVideoIds,
             pacing,
+            // Load the whole list first so queued videos on long lists are mounted.
+            prepareFn: async () => {
+              await readFullWatchLaterList();
+            },
             isCancelled: () => currentApplyCancelled,
             onProgress: (progress) => {
               chrome.runtime

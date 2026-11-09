@@ -5,6 +5,7 @@ import {
   MissingApiKeyError,
   OpenRouterClient,
   runScoringJob,
+  generateGoalCopilotReply,
 } from '../src/background/openrouter';
 
 function createMockStorage(): StorageLike {
@@ -452,6 +453,93 @@ describe('5.4 Rate-limit handling', () => {
 
     const cachedValid = await store.getValidScores(baseGoals);
     expect(Object.keys(cachedValid)).toHaveLength(60);
+  });
+
+  describe('generateGoalCopilotReply', () => {
+    it('parses valid JSON response with proposedGoals and preserves existing goal IDs', async () => {
+      const fetchMock = vi.fn(async () => {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    reply: 'Adjusted weights to focus 70% on Rust and added Game Dev.',
+                    proposedGoals: [
+                      {
+                        id: 'g1',
+                        name: 'Rust Systems',
+                        description: 'Advanced systems programming',
+                        weight: 2.33,
+                      },
+                      {
+                        id: 'g2',
+                        name: 'Indie Game Dev',
+                        description: 'Devlogs and engine architecture',
+                        weight: 1.0,
+                      },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      });
+
+      const client = new OpenRouterClient({
+        fetchFn: fetchMock as unknown as typeof fetch,
+        minIntervalMs: 0,
+      });
+
+      const result = await generateGoalCopilotReply({
+        client,
+        apiKey: 'test-key',
+        model: 'primary-model',
+        currentGoals: baseGoals,
+        userMessage: 'Make Rust 70% and add Game Dev 30%',
+      });
+
+      expect(result.reply).toContain('Adjusted weights');
+      expect(result.proposedGoals).toHaveLength(2);
+      expect(result.proposedGoals![0].id).toBe('g1');
+      expect(result.proposedGoals![0].weight).toBe(2.33);
+      expect(result.proposedGoals![1].name).toBe('Indie Game Dev');
+    });
+
+    it('handles markdown code fences and handles non-JSON fallback smoothly', async () => {
+      const fetchMock = vi.fn(async () => {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '```json\n{"reply": "I recommend keeping 2 goals."}\n```',
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      });
+
+      const client = new OpenRouterClient({
+        fetchFn: fetchMock as unknown as typeof fetch,
+        minIntervalMs: 0,
+      });
+
+      const result = await generateGoalCopilotReply({
+        client,
+        apiKey: 'test-key',
+        model: 'primary-model',
+        currentGoals: baseGoals,
+        userMessage: 'Any suggestions?',
+      });
+
+      expect(result.reply).toBe('I recommend keeping 2 goals.');
+      expect(result.proposedGoals).toBeUndefined();
+    });
   });
 });
 

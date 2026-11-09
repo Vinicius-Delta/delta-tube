@@ -142,3 +142,120 @@ export function normalizeGoalWeights(
   });
 }
 
+export type GoalDiffItemType = 'added' | 'removed' | 'modified' | 'unchanged';
+
+export interface GoalDiffItem {
+  id: string;
+  name: string;
+  type: GoalDiffItemType;
+  oldWeight?: number;
+  newWeight?: number;
+  oldPercentage?: number;
+  newPercentage?: number;
+  descriptionChanged?: boolean;
+  nameChanged?: boolean;
+}
+
+export interface GoalDiffResult {
+  hasChanges: boolean;
+  rescoringRequired: boolean;
+  currentHash: string;
+  proposedHash: string;
+  items: GoalDiffItem[];
+  proposedGoals: Goal[];
+}
+
+/**
+ * Computes the diff between current active goals and proposed goals,
+ * and detects whether rescoring will be required by checking goalsHash.
+ */
+export function diffGoals(
+  currentGoals: Goal[],
+  proposedGoals: Goal[]
+): GoalDiffResult {
+  const currentHash = goalsHash(currentGoals);
+  const proposedHash = goalsHash(proposedGoals);
+  const rescoringRequired = currentHash !== proposedHash;
+
+  const currentMap = new Map(currentGoals.map((g) => [g.id, g]));
+  const proposedMap = new Map(proposedGoals.map((g) => [g.id, g]));
+
+  const currentPcts = new Map(
+    normalizeGoalWeights(currentGoals).map((w) => [w.id, w.percentage])
+  );
+  const proposedPcts = new Map(
+    normalizeGoalWeights(proposedGoals).map((w) => [w.id, w.percentage])
+  );
+
+  const items: GoalDiffItem[] = [];
+
+  for (const proposed of proposedGoals) {
+    const current = currentMap.get(proposed.id);
+    if (!current) {
+      items.push({
+        id: proposed.id,
+        name: proposed.name,
+        type: 'added',
+        newWeight: proposed.weight,
+        newPercentage: proposedPcts.get(proposed.id),
+        descriptionChanged: true,
+      });
+    } else {
+      const weightChanged = Math.abs(current.weight - proposed.weight) > 0.001;
+      const descChanged =
+        current.description.trim() !== proposed.description.trim();
+      const nameChanged = current.name.trim() !== proposed.name.trim();
+      const pctChanged =
+        currentPcts.get(current.id) !== proposedPcts.get(proposed.id);
+
+      if (weightChanged || descChanged || nameChanged || pctChanged) {
+        items.push({
+          id: proposed.id,
+          name: proposed.name,
+          type: 'modified',
+          oldWeight: current.weight,
+          newWeight: proposed.weight,
+          oldPercentage: currentPcts.get(current.id),
+          newPercentage: proposedPcts.get(proposed.id),
+          descriptionChanged: descChanged,
+          nameChanged,
+        });
+      } else {
+        items.push({
+          id: proposed.id,
+          name: proposed.name,
+          type: 'unchanged',
+          oldWeight: current.weight,
+          newWeight: proposed.weight,
+          oldPercentage: currentPcts.get(current.id),
+          newPercentage: proposedPcts.get(proposed.id),
+        });
+      }
+    }
+  }
+
+  for (const current of currentGoals) {
+    if (!proposedMap.has(current.id)) {
+      items.push({
+        id: current.id,
+        name: current.name,
+        type: 'removed',
+        oldWeight: current.weight,
+        oldPercentage: currentPcts.get(current.id),
+      });
+    }
+  }
+
+  const hasChanges = items.some((item) => item.type !== 'unchanged');
+
+  return {
+    hasChanges,
+    rescoringRequired,
+    currentHash,
+    proposedHash,
+    items,
+    proposedGoals,
+  };
+}
+
+

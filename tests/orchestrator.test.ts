@@ -236,5 +236,89 @@ describe('7.1 Background orchestrator message handlers', () => {
     const unstuckState = unstickRes.state as { isScoring: boolean };
     expect(unstuckState.isScoring).toBe(false);
   });
+
+  it('stores and loads queuePriority in settings with default "relevance"', async () => {
+    const store = new ScoreStore(createMockStorage());
+    const initialSettings = await store.getSettings();
+    expect(initialSettings.queuePriority).toBe('relevance');
+
+    await store.saveSettings({
+      ...initialSettings,
+      queuePriority: 'most_recent_published',
+    });
+
+    const updated = await store.getSettings();
+    expect(updated.queuePriority).toBe('most_recent_published');
+  });
+
+  it('changePriority immediately rebuilds preview without re-scoring or calling LLM APIs', async () => {
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({
+      ...defaultSettings,
+      queuePriority: 'relevance',
+      goals: [{ id: 'g1', name: 'Rust', description: 'Rust', weight: 1 }],
+    });
+
+    const videos: Video[] = [
+      {
+        id: 'v_old_high',
+        title: 'Old High',
+        channel: 'Ch1',
+        durationSeconds: 300,
+        descriptionExcerpt: '',
+        position: 1,
+        publishedAt: 1000,
+      },
+      {
+        id: 'v_new_high',
+        title: 'New High',
+        channel: 'Ch2',
+        durationSeconds: 300,
+        descriptionExcerpt: '',
+        position: 2,
+        publishedAt: 9999,
+      },
+    ];
+    await store.saveVideos(videos);
+
+    // Save valid scores (v_old_high: 10, v_new_high: 9)
+    await store.saveScores(
+      [
+        { id: 'v_old_high', theme: 't', relevance: { g1: 10 }, fun: 2 },
+        { id: 'v_new_high', theme: 't', relevance: { g1: 9 }, fun: 2 },
+      ],
+      [{ id: 'g1', name: 'Rust', description: 'Rust', weight: 1 }]
+    );
+
+    const fetchMock = vi.fn();
+    const client = new OpenRouterClient({
+      fetchFn: fetchMock as unknown as typeof fetch,
+      minIntervalMs: 0,
+    });
+    const orchestrator = new BackgroundOrchestrator(store, client);
+
+    // Initial preview with 'relevance': v_old_high (score 10) first
+    const initialState = await orchestrator.getStatusAndPreview();
+    expect(initialState.preview?.queue[0].video.id).toBe('v_old_high');
+
+    // Call changePriority('most_recent_published')
+    const newState = await orchestrator.changePriority('most_recent_published');
+
+    // LLM client was NOT called
+    expect(fetchMock).toHaveBeenCalledTimes(0);
+
+    // Preview immediately updated: v_new_high (newer publishedAt) first
+    expect(newState.preview?.queue[0].video.id).toBe('v_new_high');
+    expect(newState.settings.queuePriority).toBe('most_recent_published');
+
+    // Also verify handleMessage({ type: 'CHANGE_PRIORITY' })
+    const msgRes = await orchestrator.handleMessage({
+      type: 'CHANGE_PRIORITY',
+      priority: 'relevance',
+    });
+    expect(msgRes.ok).toBe(true);
+    const msgState = msgRes.state as typeof newState;
+    expect(msgState.preview?.queue[0].video.id).toBe('v_old_high');
+  });
 });
 

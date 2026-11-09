@@ -5,6 +5,7 @@ import {
   effectiveScore,
   pruneOverridesForGoal,
   normalizeGoalWeights,
+  diffGoals,
   Goal,
   ScoreRecord,
   Override,
@@ -142,4 +143,60 @@ describe('2.4 normalizeGoalWeights', () => {
     }
   });
 });
+
+describe('2.5 diffGoals', () => {
+  const baseGoals: Goal[] = [
+    { id: 'g1', name: 'Rust', description: 'Systems programming in Rust', weight: 1 },
+    { id: 'g2', name: 'Japanese', description: 'Japanese language learning', weight: 1 },
+  ];
+
+  it('reports no rescoring when only weights change (rescoringRequired is false)', () => {
+    const proposed: Goal[] = [
+      { ...baseGoals[0], weight: 3 },
+      { ...baseGoals[1], weight: 1 },
+    ];
+    const diff = diffGoals(baseGoals, proposed);
+
+    expect(diff.hasChanges).toBe(true);
+    expect(diff.rescoringRequired).toBe(false);
+    expect(diff.items).toHaveLength(2);
+    expect(diff.items[0].type).toBe('modified');
+    expect(diff.items[0].oldPercentage).toBe(50);
+    expect(diff.items[0].newPercentage).toBe(75);
+    expect(diff.items[0].descriptionChanged).toBe(false);
+  });
+
+  it('reports rescoring required when a goal is added or description is modified', () => {
+    const withAddition: Goal[] = [
+      ...baseGoals,
+      { id: 'g3', name: 'Fitness', description: 'Strength workouts', weight: 1 },
+    ];
+    const diffAdd = diffGoals(baseGoals, withAddition);
+    expect(diffAdd.hasChanges).toBe(true);
+    expect(diffAdd.rescoringRequired).toBe(true);
+    expect(diffAdd.items.some((i) => i.type === 'added')).toBe(true);
+
+    const withEditedDesc: Goal[] = [
+      { ...baseGoals[0], description: 'Updated criteria for Rust' },
+      baseGoals[1],
+    ];
+    const diffEdit = diffGoals(baseGoals, withEditedDesc);
+    expect(diffEdit.hasChanges).toBe(true);
+    expect(diffEdit.rescoringRequired).toBe(true);
+    expect(diffEdit.items[0].descriptionChanged).toBe(true);
+  });
+
+  it('reports removed goals and unchanged state correctly', () => {
+    const unchanged = diffGoals(baseGoals, baseGoals);
+    expect(unchanged.hasChanges).toBe(false);
+    expect(unchanged.rescoringRequired).toBe(false);
+
+    const withRemoval: Goal[] = [baseGoals[0]];
+    const diffRemove = diffGoals(baseGoals, withRemoval);
+    expect(diffRemove.hasChanges).toBe(true);
+    expect(diffRemove.rescoringRequired).toBe(true);
+    expect(diffRemove.items.some((i) => i.type === 'removed')).toBe(true);
+  });
+});
+
 

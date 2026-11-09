@@ -36,7 +36,7 @@ The system SHALL assign each queue slot to the useful (U) or fun (F) lane by rep
 - **THEN** slots 1-6 are drawn from lanes U, U, F, U, U, F in that order
 
 ### Requirement: Fair share across goals by minutes
-For each useful slot, the system SHALL select the goal furthest below its weighted target share of useful minutes queued so far, and pick that goal's highest-relevance eligible video. Ties SHALL be broken by higher goal weight, then by goal order.
+For each useful slot, the system SHALL select the goal furthest below its weighted target share of useful minutes queued so far, and pick that goal's eligible video using the active queue prioritization strategy across banded quality tiers. Ties SHALL be broken by higher goal weight, then by goal order.
 
 #### Scenario: Large backlog in one goal
 - **WHEN** goals G1, G2, G3 have equal weights and G1 has 60 eligible videos while G2 and G3 have 10 each
@@ -54,11 +54,11 @@ When a queued video is eligible for several goals, the system SHALL credit its d
 - **THEN** about 11 minutes are credited to G1 and about 9 minutes to G3
 
 ### Requirement: Fun lane ordering
-For each fun slot, the system SHALL pick the eligible video with the highest fun score, breaking ties by highest relevance across goals.
+For each fun slot, the system SHALL pick an eligible video using the active queue prioritization strategy across banded quality tiers, breaking ties by highest fun score, then highest relevance across goals.
 
 #### Scenario: Fun slot pick
 - **WHEN** a fun slot is filled and eligible videos have fun scores 9, 8, and 7
-- **THEN** the video with fun 9 is chosen, provided it passes the theme-run rule
+- **THEN** a video from the top quality band is chosen according to the active prioritization strategy, provided it passes the theme-run rule
 
 ### Requirement: Theme-run limit
 The system SHALL NOT place a video that would make the current consecutive same-theme run exceed 3 videos or 60 minutes. A single video longer than 60 minutes SHALL be allowed only as a run of its own.
@@ -92,4 +92,20 @@ The system SHALL flag as cleanup candidates the videos whose highest goal releva
 #### Scenario: Low-value video
 - **WHEN** a video has maximum relevance 2 and fun 1
 - **THEN** it is listed as a cleanup candidate
+
+### Requirement: Queue prioritization strategies and banded tiers
+The system SHALL support queue prioritization strategies ('relevance', 'most_recent_published', 'most_recent_added', 'most_popular'). Eligible candidates for a slot SHALL be grouped into High (score 8-10) and Medium (threshold to 7) bands. The candidate selected from the highest non-empty band SHALL be chosen according to the active strategy.
+
+#### Scenario: Most recent published prioritizes newer videos in high band
+- **WHEN** strategy is 'most_recent_published' and candidate A (relevance 9, published 2 days ago) and candidate B (relevance 10, published 2 years ago) are eligible
+- **THEN** candidate A is selected because both are in the High band and candidate A is more recently published
+
+#### Scenario: High band beats medium band regardless of strategy
+- **WHEN** candidate A has relevance 9 (published 1 year ago) and candidate B has relevance 6 (published 1 hour ago)
+- **THEN** candidate A is selected because High band takes precedence over Medium band
+
+#### Scenario: Most popular prioritizes higher view counts
+- **WHEN** strategy is 'most_popular' and candidates in the same band have 1,500,000 views and 20,000 views
+- **THEN** the candidate with 1,500,000 views is selected
+
 

@@ -1,8 +1,10 @@
 import {
   buildQueue,
+  Goal,
   goalsHash,
   MoodMode,
   Override,
+  QueuePriority,
   QueueResult,
   ScoreRecord,
   Settings,
@@ -13,6 +15,8 @@ import {
   OpenRouterClient,
   runScoringJob,
   ScoringRunProgress,
+  generateGoalCopilotReply,
+  GoalCopilotMessage,
 } from './openrouter';
 import { ScoreStore } from './storage';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
@@ -103,6 +107,13 @@ export class BackgroundOrchestrator {
 
   async setVideosForState(videos: Video[]): Promise<void> {
     await this.store.saveVideos(videos);
+  }
+
+  async changePriority(priority: QueuePriority): Promise<PrioritizerStatus> {
+    const settings = await this.store.getSettings();
+    settings.queuePriority = priority;
+    await this.store.saveSettings(settings);
+    return this.getStatusAndPreview();
   }
 
   async getStatusAndPreview(): Promise<PrioritizerStatus> {
@@ -299,11 +310,28 @@ export class BackgroundOrchestrator {
 
       case 'BUILD_PREVIEW': {
         const settings = await this.store.getSettings();
+        let changed = false;
         if (typeof message.mode === 'string') {
           settings.mode = message.mode as MoodMode;
+          changed = true;
+        }
+        if (typeof message.queuePriority === 'string') {
+          settings.queuePriority = message.queuePriority as QueuePriority;
+          changed = true;
+        } else if (typeof message.priority === 'string') {
+          settings.queuePriority = message.priority as QueuePriority;
+          changed = true;
+        }
+        if (changed) {
           await this.store.saveSettings(settings);
         }
         const state = await this.getStatusAndPreview();
+        return { ok: true, state };
+      }
+
+      case 'CHANGE_PRIORITY': {
+        const priority = (message.priority ?? message.queuePriority) as QueuePriority;
+        const state = await this.changePriority(priority);
         return { ok: true, state };
       }
 
@@ -362,6 +390,43 @@ export class BackgroundOrchestrator {
           }
           await this.store.saveRuntimeState({ lastError: undefined });
           return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+
+      case 'GOAL_COPILOT_MESSAGE': {
+        const key = await this.store.getApiKey();
+        if (!key) {
+          return {
+            ok: false,
+            error: 'No OpenRouter API key configured. Please configure your key in Options.',
+          };
+        }
+        const settings = await this.store.getSettings();
+        const model = settings.primaryModel || 'google/gemini-2.5-flash';
+        const currentGoals = Array.isArray(message.currentGoals)
+          ? (message.currentGoals as Goal[])
+          : settings.goals;
+        const userMessage =
+          typeof message.message === 'string' ? message.message : '';
+        const history = Array.isArray(message.history)
+          ? (message.history as GoalCopilotMessage[])
+          : [];
+
+        try {
+          const data = await generateGoalCopilotReply({
+            client: this.client,
+            apiKey: key,
+            model,
+            currentGoals,
+            userMessage,
+            history,
+          });
+          return { ok: true, data };
         } catch (err) {
           return {
             ok: false,

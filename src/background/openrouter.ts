@@ -499,3 +499,115 @@ export async function runScoringJob(params: {
   };
 }
 
+export interface GoalCopilotMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface GoalCopilotResult {
+  reply: string;
+  proposedGoals?: Goal[];
+}
+
+export async function generateGoalCopilotReply(params: {
+  client: OpenRouterClient;
+  apiKey: string;
+  model: string;
+  currentGoals: Goal[];
+  userMessage: string;
+  history?: GoalCopilotMessage[];
+}): Promise<GoalCopilotResult> {
+  const currentGoalsJson = JSON.stringify(params.currentGoals, null, 2);
+
+  const systemPrompt = `You are DeltaTube Goal Copilot, an expert AI advisor helping YouTube users configure and tune their Watch Later priorities.
+Users organize what they watch through learning and interest "Goals". Each goal has:
+- id: a string unique identifier (e.g. "goal_123"). CRITICAL: Keep original IDs for existing goals so system score caches are preserved. For newly added goals, generate a new ID like "goal_<timestamp>_<random>".
+- name: concise, friendly title (e.g. "Rust Systems Programming").
+- description: clear, actionable criteria describing what videos qualify (used to score relevance 0–10).
+- weight: positive number indicating the relative weight/share of time (e.g. 1.0, 1.5, 2.0).
+
+Active goals currently configured:
+${currentGoalsJson}
+
+Instructions:
+1. Help the user clarify, add, modify, rebalance, or remove goals based on their requests.
+2. If the user asks for advice or wants changes, provide an updated array of goals in 'proposedGoals'.
+   - Retain existing goal IDs when preserving or modifying goals.
+   - Set weights so they reflect the user's desired focus.
+   - If the user's message is purely conversational or doesn't change goals, 'proposedGoals' can match current goals or be omitted.
+3. Respond STRICTLY with a valid JSON object matching this schema:
+{
+  "reply": "Conversational message explaining your recommendation and proposed changes.",
+  "proposedGoals": [
+    { "id": "string", "name": "string", "description": "string", "weight": 1.0 }
+  ]
+}`;
+
+  let userPrompt = '';
+  if (params.history && params.history.length > 0) {
+    const historyText = params.history
+      .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+      .join('\n');
+    userPrompt = `Prior conversation:\n${historyText}\n\nUser request: ${params.userMessage}`;
+  } else {
+    userPrompt = params.userMessage;
+  }
+
+  const raw = await params.client.chatCompletion({
+    apiKey: params.apiKey,
+    model: params.model,
+    system: systemPrompt,
+    user: userPrompt,
+    useJsonMode: true,
+  });
+
+  let clean = raw.trim();
+  if (clean.startsWith('```json')) {
+    clean = clean.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+  } else if (clean.startsWith('```')) {
+    clean = clean.replace(/^```\s*/, '').replace(/\s*```$/, '');
+  }
+
+  try {
+    const parsed = JSON.parse(clean) as {
+      reply?: unknown;
+      proposedGoals?: unknown[];
+    };
+    const reply =
+      typeof parsed?.reply === 'string' && parsed.reply.trim().length > 0
+        ? parsed.reply
+        : clean;
+
+    let proposedGoals: Goal[] | undefined = undefined;
+    if (Array.isArray(parsed?.proposedGoals)) {
+      proposedGoals = parsed.proposedGoals
+        .filter((g) => g && typeof g === 'object')
+        .map((g: any, idx: number) => {
+          const rawWeight = Number(g.weight);
+          const weight =
+            Number.isFinite(rawWeight) && rawWeight > 0
+              ? Math.round(rawWeight * 100) / 100
+              : 1;
+          const id =
+            typeof g.id === 'string' && g.id.trim()
+              ? g.id.trim()
+              : `goal_${Date.now()}_${idx}`;
+          const name =
+            typeof g.name === 'string' && g.name.trim()
+              ? g.name.trim()
+              : `Goal ${idx + 1}`;
+          const description =
+            typeof g.description === 'string' ? g.description.trim() : '';
+          return { id, name, description, weight };
+        });
+    }
+
+    return { reply, proposedGoals };
+  } catch {
+    return {
+      reply: clean,
+    };
+  }
+}
+
+

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { mountSidePanel } from '../src/sidepanel';
+import { formatApplySummary, mountSidePanel } from '../src/sidepanel';
 import { BackgroundOrchestrator } from '../src/background/orchestrator';
 import { ScoreStore, StorageLike } from '../src/background/storage';
 import { OpenRouterClient } from '../src/background/openrouter';
@@ -343,5 +343,135 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     const scoreBtn = container.querySelector<HTMLButtonElement>('#score-pending-btn');
     expect(scoreBtn?.disabled).toBe(false);
   });
+
+  it('renders Priority dropdown beside Mood selector, wires changePriority, and displays metadata badges', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({
+      ...defaultSettings,
+      queuePriority: 'relevance',
+      goals: [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }],
+    });
+
+    const videosWithMeta: Video[] = [
+      {
+        id: 'v1',
+        title: 'Modern Rust',
+        channel: 'RustCh',
+        durationSeconds: 600,
+        descriptionExcerpt: '',
+        position: 1,
+        publishedAt: Date.now() - 14 * 86_400_000, // 2 weeks ago
+        viewCount: 1_500_000,
+      },
+    ];
+    await store.saveVideos(videosWithMeta);
+    await store.saveScores(
+      [{ id: 'v1', theme: 'rust', relevance: { g1: 9 }, fun: 5 }],
+      [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }]
+    );
+
+    const orchestrator = new BackgroundOrchestrator(store);
+    let changedPriorityValue: string | null = null;
+
+    await mountSidePanel(container, {
+      getState: () => orchestrator.getStatusAndPreview(),
+      readList: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      scorePending: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      changeMode: async () => orchestrator.getStatusAndPreview(),
+      changePriority: async (priority) => {
+        changedPriorityValue = priority;
+        return orchestrator.changePriority(priority);
+      },
+      saveOverride: async () => orchestrator.getStatusAndPreview(),
+      clearOverride: async () => orchestrator.getStatusAndPreview(),
+      applyQueue: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      cancelApply: async () => {},
+      openOptions: () => {},
+    });
+
+    // 1. Priority dropdown is rendered beside Mood selector
+    const prioritySelect = container.querySelector<HTMLSelectElement>(
+      '#preview-priority-select'
+    );
+    expect(prioritySelect).not.toBeNull();
+    expect(prioritySelect?.value).toBe('relevance');
+
+    const modeSelect = container.querySelector<HTMLSelectElement>(
+      '#preview-mode-select'
+    );
+    expect(modeSelect).not.toBeNull();
+
+    // 2. Badges for published date and view count are displayed
+    const pubBadge = container.querySelector('.badge-pub');
+    expect(pubBadge).not.toBeNull();
+    expect(pubBadge?.textContent).toBe('2w ago');
+
+    const viewsBadge = container.querySelector('.badge-views');
+    expect(viewsBadge).not.toBeNull();
+    expect(viewsBadge?.textContent).toBe('1.5M views');
+
+    // 3. Changing Priority triggers changePriority
+    prioritySelect!.value = 'most_recent_published';
+    prioritySelect!.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(changedPriorityValue).toBe('most_recent_published');
+    const updatedSettings = await store.getSettings();
+    expect(updatedSettings.queuePriority).toBe('most_recent_published');
+  });
 });
 
+
+describe('formatApplySummary: honest apply results', () => {
+  const base = { cancelled: false, skippedVideoIds: [] as string[], failedVideoIds: [] as string[] };
+
+  it('some videos skipped: shows moved and skipped counts and does not claim full success', () => {
+    const msg = formatApplySummary({
+      ...base,
+      completedMoves: 20,
+      totalMoves: 25,
+      skippedVideoIds: ['a', 'b', 'c', 'd', 'e'],
+    });
+    expect(msg).toContain('Moved 20 of 25');
+    expect(msg).toContain('5 skipped');
+    expect(msg).not.toContain('Successfully');
+  });
+
+  it('nothing took effect: shows 0 moved and the failed count, no success claim', () => {
+    const msg = formatApplySummary({
+      ...base,
+      completedMoves: 0,
+      totalMoves: 4,
+      failedVideoIds: ['a', 'b', 'c', 'd'],
+    });
+    expect(msg).toContain('Moved 0 of 4');
+    expect(msg).toContain('4 failed');
+    expect(msg).not.toContain('Successfully');
+  });
+
+  it('everything moved: states the apply succeeded', () => {
+    const msg = formatApplySummary({ ...base, completedMoves: 25, totalMoves: 25 });
+    expect(msg).toBe('Successfully applied 25 of 25 videos to the top of Watch Later!');
+  });
+
+  it('keeps cancelled and error summaries', () => {
+    expect(
+      formatApplySummary({ ...base, cancelled: true, completedMoves: 10, totalMoves: 25 })
+    ).toContain('Apply cancelled: 10 of 25');
+    expect(
+      formatApplySummary({ ...base, completedMoves: 3, totalMoves: 25, error: 'boom' })
+    ).toContain('Apply stopped after 3 of 25 moves: boom');
+  });
+});

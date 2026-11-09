@@ -46,6 +46,9 @@ describe('8.1 - 8.3 Options page UI', () => {
     expect(
       container.querySelector<HTMLSelectElement>('#mode-select')?.value
     ).toBe('Balanced');
+    expect(
+      container.querySelector<HTMLSelectElement>('#priority-select')?.value
+    ).toBe('relevance');
     expect(container.querySelector<HTMLInputElement>('#k-input')?.value).toBe(
       '25'
     );
@@ -66,12 +69,17 @@ describe('8.1 - 8.3 Options page UI', () => {
     );
     expect(badges).toEqual(['33% share', '33% share', '33% share']);
 
-    // Enter API key and switch mode to Chill, then save ("Saved key display" & "Changing mode")
+    // Enter API key, switch mode to Chill, switch default priority to most_recent_published, then save
     const keyInput = container.querySelector<HTMLInputElement>('#api-key-input')!;
     keyInput.value = 'sk-or-v1-secretkey9876';
 
     const modeSelect = container.querySelector<HTMLSelectElement>('#mode-select')!;
     modeSelect.value = 'Chill';
+
+    const prioritySelect = container.querySelector<HTMLSelectElement>(
+      '#priority-select'
+    )!;
+    prioritySelect.value = 'most_recent_published';
 
     container.querySelector<HTMLButtonElement>('#save-options-btn')!.click();
     await new Promise((r) => setTimeout(r, 10));
@@ -80,7 +88,236 @@ describe('8.1 - 8.3 Options page UI', () => {
     expect(maskedDisplay.textContent).toBe('sk-or-••••••••9876');
     expect(maskedDisplay.textContent).not.toContain('secretkey');
     expect(storedSettings.mode).toBe('Chill');
+    expect(storedSettings.queuePriority).toBe('most_recent_published');
     expect(storedSettings.goals).toHaveLength(3);
+  });
+
+  it('displays API key warning banner and initial goals summary in copilot greeting when key is missing', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const storedSettings: Settings = {
+      ...defaultSettings,
+      goals: [
+        { id: 'g1', name: 'Rust', description: 'Systems', weight: 1 },
+        { id: 'g2', name: 'Japanese', description: 'Language', weight: 1 },
+      ],
+    };
+
+    await mountOptionsPage(container, {
+      async loadState() {
+        return {
+          settings: storedSettings,
+          hasApiKey: false,
+          maskedApiKey: '',
+        };
+      },
+      async saveState(s) {
+        return { settings: s, hasApiKey: false, maskedApiKey: '' };
+      },
+    });
+
+    const warning = container.querySelector('#copilot-no-key-warning');
+    expect(warning).not.toBeNull();
+    expect(warning?.textContent).toContain('OpenRouter Key Needed');
+
+    const greeting = container.querySelector('.copilot-msg.assistant');
+    expect(greeting?.textContent).toContain('Rust (50%)');
+    expect(greeting?.textContent).toContain('Japanese (50%)');
+
+    const input = container.querySelector<HTMLInputElement>('#copilot-user-input')!;
+    expect(input.disabled).toBe(true);
+  });
+
+  it('handles copilot message, displays diff card, and applies weight rebalance without rescoring warning', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    let storedSettings: Settings = {
+      ...defaultSettings,
+      goals: [
+        { id: 'g1', name: 'Rust', description: 'Systems', weight: 1 },
+        { id: 'g2', name: 'Japanese', description: 'Language', weight: 1 },
+      ],
+    };
+
+    await mountOptionsPage(container, {
+      async loadState() {
+        return {
+          settings: storedSettings,
+          hasApiKey: true,
+          maskedApiKey: 'sk-or-••••••••1234',
+        };
+      },
+      async saveState(s) {
+        storedSettings = s;
+        return { settings: s, hasApiKey: true, maskedApiKey: 'sk-or-••••••••1234' };
+      },
+      async sendCopilotMessage(params) {
+        return {
+          ok: true,
+          data: {
+            reply: `Adjusted weights to focus on ${params.message}`,
+            proposedGoals: [
+              { id: 'g1', name: 'Rust', description: 'Systems', weight: 3 },
+              { id: 'g2', name: 'Japanese', description: 'Language', weight: 1 },
+            ],
+          },
+        };
+      },
+    });
+
+    // Initial manual share badges: 50% and 50%
+    let badges = Array.from(container.querySelectorAll('.pct-badge')).map((b) => b.textContent);
+    expect(badges).toEqual(['50% share', '50% share']);
+
+    // Send copilot message via input
+    const input = container.querySelector<HTMLInputElement>('#copilot-user-input')!;
+    input.value = 'More Rust';
+    container.querySelector<HTMLFormElement>('#copilot-form')!.dispatchEvent(new Event('submit'));
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Verify user and assistant messages
+    const msgs = container.querySelectorAll('.copilot-msg');
+    expect(msgs.length).toBe(3); // greeting, user, assistant
+
+    // Verify diff card content
+    const diffCard = container.querySelector('.diff-proposal-card')!;
+    expect(diffCard).not.toBeNull();
+    expect(diffCard.textContent).toContain('Rust (50% → 75%)');
+    expect(diffCard.textContent).toContain('Japanese (50% → 25%)');
+    expect(diffCard.textContent).toContain('Weight rebalance only — no re-scoring needed');
+
+    // Click Apply Changes
+    const applyBtn = container.querySelector<HTMLButtonElement>('.apply-diff-btn')!;
+    applyBtn.click();
+
+    // Verify manual list updated immediately to 75% and 25%
+    badges = Array.from(container.querySelectorAll('.pct-badge')).map((b) => b.textContent);
+    expect(badges).toEqual(['75% share', '25% share']);
+
+    // Verify diff card displays applied status
+    expect(container.querySelector('.diff-status-applied')).not.toBeNull();
+  });
+
+  it('warns about rescoring when copilot proposes goal additions or modifications, and supports Discard', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    let storedSettings: Settings = {
+      ...defaultSettings,
+      goals: [
+        { id: 'g1', name: 'Rust', description: 'Systems', weight: 1 },
+      ],
+    };
+
+    await mountOptionsPage(container, {
+      async loadState() {
+        return {
+          settings: storedSettings,
+          hasApiKey: true,
+          maskedApiKey: 'sk-or-••••••••1234',
+        };
+      },
+      async saveState(s) {
+        storedSettings = s;
+        return { settings: s, hasApiKey: true, maskedApiKey: 'sk-or-••••••••1234' };
+      },
+      async sendCopilotMessage() {
+        return {
+          ok: true,
+          data: {
+            reply: 'Added new Game Dev goal',
+            proposedGoals: [
+              { id: 'g1', name: 'Rust', description: 'Systems', weight: 1 },
+              { id: 'g2', name: 'Game Dev', description: 'Game engine devlogs', weight: 1 },
+            ],
+          },
+        };
+      },
+    });
+
+    // Click a quick chip to trigger copilot
+    const chip = container.querySelector<HTMLButtonElement>('.copilot-chip')!;
+    chip.click();
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Check rescoring warning badge
+    const diffCard = container.querySelector('.diff-proposal-card')!;
+    expect(diffCard.textContent).toContain('Modifies goals — unscored videos will be scored against new goals');
+
+    // Click Discard
+    const discardBtn = container.querySelector<HTMLButtonElement>('.discard-diff-btn')!;
+    discardBtn.click();
+
+    // Verify active goals remain 1
+    const goalItems = container.querySelectorAll('.goal-item');
+    expect(goalItems).toHaveLength(1);
+    expect(container.querySelector('.diff-status-discarded')).not.toBeNull();
+  });
+
+  it('completes full flow: copilot proposal -> apply -> manual edit -> master save', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    let storedSettings: Settings = {
+      ...defaultSettings,
+      goals: [
+        { id: 'g1', name: 'Rust', description: 'Systems', weight: 1 },
+      ],
+    };
+
+    await mountOptionsPage(container, {
+      async loadState() {
+        return {
+          settings: storedSettings,
+          hasApiKey: true,
+          maskedApiKey: 'sk-or-••••••••1234',
+        };
+      },
+      async saveState(s) {
+        storedSettings = s;
+        return { settings: s, hasApiKey: true, maskedApiKey: 'sk-or-••••••••1234' };
+      },
+      async sendCopilotMessage() {
+        return {
+          ok: true,
+          data: {
+            reply: 'Added TypeScript goal',
+            proposedGoals: [
+              { id: 'g1', name: 'Rust Systems', description: 'Rust low-level', weight: 2 },
+              { id: 'g2', name: 'TypeScript', description: 'Modern TS patterns', weight: 1 },
+            ],
+          },
+        };
+      },
+    });
+
+    // 1. Submit copilot request
+    const form = container.querySelector<HTMLFormElement>('#copilot-form')!;
+    container.querySelector<HTMLInputElement>('#copilot-user-input')!.value = 'Add TypeScript';
+    form.dispatchEvent(new Event('submit'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    // 2. Apply proposed diff
+    container.querySelector<HTMLButtonElement>('.apply-diff-btn')!.click();
+    expect(container.querySelectorAll('.goal-item')).toHaveLength(2);
+
+    // 3. Manually tweak a goal description in the right pane
+    const descInput = container.querySelectorAll<HTMLTextAreaElement>('.goal-desc-input')[1];
+    descInput.value = 'TypeScript 5.x performance and generics';
+    descInput.dispatchEvent(new Event('input'));
+
+    // 4. Save options
+    container.querySelector<HTMLButtonElement>('#save-options-btn')!.click();
+    await new Promise((r) => setTimeout(r, 10));
+
+    // 5. Verify stored settings
+    expect(storedSettings.goals).toHaveLength(2);
+    expect(storedSettings.goals[0].name).toBe('Rust Systems');
+    expect(storedSettings.goals[1].description).toBe('TypeScript 5.x performance and generics');
   });
 });
 

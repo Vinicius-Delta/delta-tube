@@ -1,5 +1,7 @@
 export type MoodMode = 'Focus' | 'Balanced' | 'Chill';
 
+export type QueuePriority = 'relevance' | 'most_recent_published' | 'most_recent_added' | 'most_popular';
+
 export type ApplyPacing = 'Fast' | 'Moderate' | 'Slow';
 
 export interface Video {
@@ -12,6 +14,12 @@ export interface Video {
   descriptionExcerpt: string;
   /** 1-based position in the Watch Later list */
   position: number;
+  /** Publication timestamp in ms epoch */
+  publishedAt?: number;
+  /** Added-to-Watch-Later timestamp in ms epoch */
+  addedAt?: number;
+  /** View count */
+  viewCount?: number;
 }
 
 export interface Goal {
@@ -40,6 +48,7 @@ export interface Override {
 export interface Settings {
   goals: Goal[];
   mode: MoodMode;
+  queuePriority: QueuePriority;
   k: number;
   relevanceThreshold: number;
   funThreshold: number;
@@ -74,6 +83,7 @@ export interface QueueResult {
 export const defaultSettings: Settings = {
   goals: [],
   mode: 'Balanced',
+  queuePriority: 'relevance',
   k: 25,
   relevanceThreshold: 5,
   funThreshold: 6,
