@@ -1,0 +1,96 @@
+/**
+ * DeltaTube - Zen Curator Design System Tokens
+ * Harmonized with YouTube Dark Theme for Chrome Extension surfaces
+ */
+
+:root {
+  /* Surfaces & Neutrals (YouTube Dark Foundation) */
+  --dt-bg: #0f0f0f;
+  --dt-surface-panel: #161616;
+  --dt-surface-card: #1e1e1e;
+  --dt-surface-hover: #272727;
+  --dt-surface-inset: #0a0a0a;
+  --dt-surface-elevated: #212121;
+
+  /* Borders & Dividers */
+  --dt-border-subtle: rgba(255, 255, 255, 0.08);
+  --dt-border-default: #2e2e2e;
+  --dt-border-hover: #3f3f3f;
+  --dt-border-focus: rgba(204, 0, 0, 0.65);
+
+  /* Typography & Ink */
+  --dt-text-primary: #f1f1f1;
+  --dt-text-secondary: #aaaaaa;
+  --dt-text-tertiary: #717171;
+  --dt-font-sans: Roboto, "YouTube Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --dt-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Brand & Functional Accents */
+  --dt-accent-red: #cc0000;
+  --dt-accent-red-hover: #e50914;
+  --dt-accent-red-subtle: rgba(204, 0, 0, 0.15);
+
+  /* Categorical & Status Colors */
+  --dt-goal-useful: #22c55e;
+  --dt-goal-useful-subtle: rgba(34, 197, 94, 0.15);
+  --dt-goal-useful-border: rgba(34, 197, 94, 0.3);
+
+  --dt-goal-fun: #c084fc;
+  --dt-goal-fun-subtle: rgba(192, 132, 252, 0.15);
+  --dt-goal-fun-border: rgba(192, 132, 252, 0.3);
+
+  --dt-status-warn: #f59e0b;
+  --dt-status-warn-subtle: rgba(245, 158, 11, 0.15);
+  --dt-status-warn-border: rgba(245, 158, 11, 0.3);
+
+  --dt-status-danger: #ef4444;
+  --dt-status-danger-hover: #dc2626;
+  --dt-status-danger-subtle: rgba(239, 68, 68, 0.15);
+  --dt-status-danger-border: rgba(239, 68, 68, 0.3);
+
+  /* Radii */
+  --dt-radius-xs: 2px;
+  --dt-radius-sm: 4px;
+  --dt-radius-md: 8px;
+  --dt-radius-lg: 12px;
+  --dt-radius-full: 9999px;
+
+  /* Spacing */
+  --dt-space-xs: 4px;
+  --dt-space-sm: 8px;
+  --dt-space-md: 12px;
+  --dt-space-lg: 16px;
+  --dt-space-xl: 24px;
+
+  /* Legacy variable mappings for seamless backward compatibility */
+  --bg: var(--dt-bg);
+  --panel: var(--dt-surface-panel);
+  --panel-muted: var(--dt-surface-inset);
+  --panel-elevated: var(--dt-surface-card);
+  --border: var(--dt-border-default);
+  --border-subtle: var(--dt-border-subtle);
+  --border-hover: var(--dt-border-hover);
+  --text: var(--dt-text-primary);
+  --text-secondary: var(--dt-text-secondary);
+  --muted: var(--dt-text-secondary);
+  --accent: var(--dt-accent-red);
+  --accent-hover: var(--dt-accent-red-hover);
+  --accent-subtle: var(--dt-accent-red-subtle);
+  --fun: var(--dt-goal-fun);
+  --fun-bg: var(--dt-goal-fun-subtle);
+  --fun-border: var(--dt-goal-fun-border);
+  --useful: var(--dt-goal-useful);
+  --useful-bg: var(--dt-goal-useful-subtle);
+  --useful-border: var(--dt-goal-useful-border);
+  --warn: var(--dt-status-warn);
+  --warn-bg: var(--dt-status-warn-subtle);
+  --warn-border: var(--dt-status-warn-border);
+  --danger: var(--dt-status-danger);
+  --danger-hover: var(--dt-status-danger-hover);
+  --danger-bg: var(--dt-status-danger-subtle);
+  --danger-border: var(--dt-status-danger-border);
+  --radius-sm: var(--dt-radius-sm);
+  --radius-md: var(--dt-radius-md);
+  --radius-lg: var(--dt-radius-lg);
+  --radius-pill: var(--dt-radius-full);
+}

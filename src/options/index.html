@@ -5,29 +5,51 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DeltaTube Options - Watch Later Prioritizer</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
   <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --danger: #f87171;
-      --success: #4ade80;
-    }
-
     * {
       box-sizing: border-box;
+    }
+
+    ::selection {
+      background: rgba(204, 0, 0, 0.35);
+      color: #ffffff;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--dt-border-default);
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--dt-border-hover);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--dt-border-focus);
+      outline-offset: 1px;
     }
 
     body {
       margin: 0;
       padding: 24px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
+      font-family: var(--dt-font-sans);
+      background: var(--dt-bg);
+      color: var(--dt-text-primary);
       line-height: 1.5;
+      caret-color: var(--dt-accent-red);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
     }
 
     .container {
@@ -37,21 +59,27 @@
 
     h1 {
       margin-top: 0;
-      font-size: 1.6rem;
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--dt-text-primary);
     }
 
     h2 {
-      font-size: 1.15rem;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       margin-top: 0;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--dt-border-subtle);
       padding-bottom: 8px;
+      color: var(--dt-text-primary);
     }
 
     section {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 18px;
+      background: var(--dt-surface-panel);
+      border: 1px solid var(--dt-border-subtle);
+      border-radius: var(--dt-radius-md);
+      padding: 18px 20px;
       margin-bottom: 20px;
     }
 
@@ -64,8 +92,8 @@
     }
 
     label {
-      font-size: 0.9rem;
-      color: var(--muted);
+      font-size: 0.8125rem;
+      color: var(--dt-text-secondary);
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -76,41 +104,77 @@
     input,
     select,
     textarea {
-      background: #0b1120;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 10px;
-      border-radius: 6px;
-      font-size: 0.9rem;
+      background: var(--dt-surface-inset);
+      border: 1px solid var(--dt-border-default);
+      color: var(--dt-text-primary);
+      padding: 7px 10px;
+      border-radius: var(--dt-radius-sm);
+      font-size: 0.8125rem;
+      font-family: inherit;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--dt-border-focus);
+      outline: none;
+      box-shadow: 0 0 0 1px var(--dt-border-focus);
     }
 
     button {
-      background: var(--accent);
-      color: #0b1120;
-      font-weight: 600;
+      background: var(--dt-accent-red);
+      color: #ffffff;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       border: none;
-      padding: 8px 14px;
-      border-radius: 6px;
+      padding: 7px 14px;
+      border-radius: var(--dt-radius-sm);
       cursor: pointer;
-      font-size: 0.88rem;
+      font-size: 0.8125rem;
+      font-family: inherit;
+      transition: background 0.12s ease, opacity 0.12s ease, transform 0.08s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--dt-accent-red-hover);
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     button.secondary {
-      background: #334155;
-      color: var(--text);
+      background: #272727;
+      color: var(--dt-text-primary);
+      border: 1px solid var(--dt-border-subtle);
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background: #383838;
+      border-color: rgba(255, 255, 255, 0.15);
     }
 
     button.danger {
-      background: var(--danger);
-      color: #0b1120;
+      background: var(--dt-status-danger);
+      color: #ffffff;
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: var(--dt-status-danger-hover);
     }
 
     .goal-item {
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px;
+      border: 1px solid var(--dt-border-subtle);
+      border-radius: var(--dt-radius-md);
+      padding: 12px 14px;
       margin-bottom: 10px;
-      background: #0b1120;
+      background: var(--dt-surface-card);
     }
 
     .goal-header {
@@ -122,27 +186,42 @@
     }
 
     .pct-badge {
-      background: #1e3a8a;
-      color: #93c5fd;
+      background: var(--dt-surface-inset);
+      border: 1px solid var(--dt-border-subtle);
+      color: var(--dt-text-primary);
       padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.8rem;
+      border-radius: var(--dt-radius-full);
+      font-size: 0.75rem;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
       font-weight: 600;
     }
 
     .privacy-notice {
-      background: rgba(56, 189, 248, 0.1);
-      border-left: 3px solid var(--accent);
-      padding: 10px 12px;
-      font-size: 0.85rem;
-      color: var(--text);
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--dt-border-subtle);
+      border-radius: var(--dt-radius-md);
+      padding: 10px 14px;
+      font-size: 0.8125rem;
+      color: var(--dt-text-secondary);
       margin-bottom: 14px;
+      line-height: 1.45;
+    }
+
+    .privacy-notice a {
+      color: var(--dt-accent-red);
+      text-decoration: none;
+    }
+
+    .privacy-notice a:hover {
+      text-decoration: underline;
     }
 
     .status-toast {
-      color: var(--success);
-      font-weight: 600;
+      color: var(--dt-goal-useful);
+      font-weight: 500;
       margin-left: 12px;
+      font-size: 0.8125rem;
     }
 
     /* Dual-View Layout for Section 1 */
@@ -161,9 +240,9 @@
 
     /* Goal Copilot Styles */
     .copilot-panel {
-      background: #0b1120;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      background: var(--dt-surface-card);
+      border: 1px solid var(--dt-border-subtle);
+      border-radius: var(--dt-radius-md);
       display: flex;
       flex-direction: column;
       height: 520px;
@@ -172,13 +251,14 @@
 
     .copilot-header {
       padding: 10px 14px;
-      background: #0f172a;
-      border-bottom: 1px solid var(--border);
+      background: var(--dt-surface-panel);
+      border-bottom: 1px solid var(--dt-border-subtle);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 0.88rem;
+      font-size: 0.8125rem;
       font-weight: 600;
+      color: var(--dt-text-primary);
     }
 
     .copilot-messages {
@@ -188,29 +268,31 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      background: var(--dt-surface-inset);
     }
 
     .copilot-msg {
       max-width: 90%;
       padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 0.86rem;
+      border-radius: var(--dt-radius-md);
+      font-size: 0.8125rem;
       line-height: 1.45;
       word-break: break-word;
     }
 
     .copilot-msg.user {
       align-self: flex-end;
-      background: #1e3a8a;
-      color: #f8fafc;
+      background: #272727;
+      color: #ffffff;
+      border: 1px solid var(--dt-border-subtle);
       border-bottom-right-radius: 2px;
     }
 
     .copilot-msg.assistant {
       align-self: flex-start;
-      background: #1e293b;
-      color: #f8fafc;
-      border: 1px solid var(--border);
+      background: var(--dt-surface-panel);
+      color: var(--dt-text-primary);
+      border: 1px solid var(--dt-border-subtle);
       border-bottom-left-radius: 2px;
     }
 
@@ -223,32 +305,33 @@
       flex-wrap: wrap;
       gap: 6px;
       padding: 8px 12px;
-      background: #0f172a;
-      border-top: 1px solid var(--border);
+      background: var(--dt-surface-panel);
+      border-top: 1px solid var(--dt-border-subtle);
     }
 
     .copilot-chip {
-      background: #1e293b;
-      border: 1px solid var(--border);
-      color: var(--accent);
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 0.76rem;
+      background: var(--dt-surface-card);
+      border: 1px solid var(--dt-border-subtle);
+      color: var(--dt-text-primary);
+      padding: 3px 9px;
+      border-radius: var(--dt-radius-full);
+      font-size: 0.75rem;
       cursor: pointer;
       font-weight: 500;
-      transition: background 0.15s;
+      transition: background 0.12s ease, border-color 0.12s ease;
     }
 
     .copilot-chip:hover {
-      background: #334155;
+      background: var(--dt-surface-hover);
+      border-color: var(--dt-border-hover);
     }
 
     .copilot-input-bar {
       display: flex;
       gap: 8px;
       padding: 10px 12px;
-      background: #0f172a;
-      border-top: 1px solid var(--border);
+      background: var(--dt-surface-panel);
+      border-top: 1px solid var(--dt-border-subtle);
     }
 
     .copilot-input-bar input {
@@ -258,11 +341,11 @@
     /* Diff Proposal Card */
     .diff-proposal-card {
       margin-top: 8px;
-      padding: 10px;
-      background: #0b1120;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 0.82rem;
+      padding: 10px 12px;
+      background: var(--dt-surface-inset);
+      border: 1px solid var(--dt-border-default);
+      border-radius: var(--dt-radius-md);
+      font-size: 0.78125rem;
     }
 
     .diff-proposal-header {
@@ -271,11 +354,13 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      color: var(--dt-text-primary);
     }
 
     .diff-proposal-item {
       padding: 3px 0;
-      border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+      border-bottom: 1px dashed var(--dt-border-subtle);
+      color: var(--dt-text-secondary);
     }
 
     .diff-proposal-item:last-child {
@@ -283,21 +368,23 @@
     }
 
     .diff-badge-rescore {
-      color: #f59e0b;
-      background: rgba(245, 158, 11, 0.15);
-      padding: 3px 6px;
-      border-radius: 4px;
-      font-size: 0.75rem;
+      color: var(--dt-status-warn);
+      background: var(--dt-status-warn-subtle);
+      border: 1px solid var(--dt-status-warn-border);
+      padding: 2px 6px;
+      border-radius: var(--dt-radius-xs);
+      font-size: 0.71875rem;
       display: inline-block;
       margin-top: 6px;
     }
 
     .diff-badge-no-rescore {
-      color: #4ade80;
-      background: rgba(74, 222, 128, 0.15);
-      padding: 3px 6px;
-      border-radius: 4px;
-      font-size: 0.75rem;
+      color: var(--dt-goal-useful);
+      background: var(--dt-goal-useful-subtle);
+      border: 1px solid var(--dt-goal-useful-border);
+      padding: 2px 6px;
+      border-radius: var(--dt-radius-xs);
+      font-size: 0.71875rem;
       display: inline-block;
       margin-top: 6px;
     }
@@ -310,13 +397,14 @@
     }
 
     .copilot-warning-banner {
-      background: rgba(245, 158, 11, 0.1);
-      border: 1px solid #f59e0b;
+      background: var(--dt-status-warn-subtle);
+      border: 1px solid var(--dt-status-warn-border);
       color: #fbbf24;
       padding: 8px 10px;
-      border-radius: 6px;
-      font-size: 0.8rem;
+      border-radius: var(--dt-radius-md);
+      font-size: 0.78125rem;
       margin-bottom: 8px;
+      line-height: 1.4;
     }
   </style>
 </head>

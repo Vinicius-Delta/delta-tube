@@ -29,7 +29,7 @@ export interface SidePanelDeps {
   }>;
 }
 
-const GOAL_ACCENTS = ['#38bdf8', '#34d399', '#c084fc', '#fbbf24', '#f472b6', '#a78bfa', '#2dd4bf'];
+const GOAL_ACCENTS = ['#22c55e', '#c084fc', '#f59e0b', '#38bdf8', '#f43f5e', '#14b8a6', '#a855f7'];
 
 export function formatDuration(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
