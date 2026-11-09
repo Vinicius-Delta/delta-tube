@@ -78,8 +78,8 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
         ok: true,
         state: await orchestrator.getStatusAndPreview(),
       }),
-      cancelApply: async () => {},
-      openOptions: () => {},
+      cancelApply: async () => { },
+      openOptions: () => { },
     });
 
     // "No goals configured" prompt shown, no preview table built
@@ -148,7 +148,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
         }
         return { ok: true };
       },
-      broadcastEvent() {},
+      broadcastEvent() { },
     });
 
     await mountSidePanel(container, {
@@ -194,7 +194,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       cancelApply: async () => {
         await orchestrator.handleMessage({ type: 'CANCEL_APPLY' });
       },
-      openOptions: () => {},
+      openOptions: () => { },
     });
 
     // 1. Read list
@@ -226,6 +226,30 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       'Low Value Outdated Announcement'
     );
 
+    // Human-readable rhythm labels replace developer acronyms
+    const modeOptionTexts = Array.from(
+      container.querySelectorAll<HTMLOptionElement>('#preview-mode-select option')
+    ).map((o) => o.textContent);
+    expect(modeOptionTexts).toEqual([
+      'Focus · 3 Learn : 1 Fun',
+      'Balanced · 2 Learn : 1 Fun',
+      'Chill · 1 Learn : 2 Fun',
+    ]);
+
+    // Plain user terminology for low-relevance candidates without math jargon
+    const cleanupCard = container.querySelector('#cleanup-card');
+    expect(cleanupCard?.querySelector('h2')?.textContent).toContain('Low-Relevance Candidates');
+    expect(cleanupCard?.textContent).not.toContain('relevance < 3');
+    expect(cleanupCard?.textContent).toContain('Low-relevance candidates');
+
+    // Secondary sections (Other Scored Videos) default to collapsed (<details>)
+    const otherDetails = container.querySelector<HTMLDetailsElement>('#other-scored-details');
+    expect(otherDetails).not.toBeNull();
+    expect(otherDetails?.hasAttribute('open')).toBe(false);
+    expect(otherDetails?.querySelector('summary')?.textContent).toContain(
+      'Other Scored Videos Outside Target Queue'
+    );
+
     // 5. Raising a fun score on v2 from 4 to 9 brings v2 into the preview queue
     const editV2Btn = container.querySelector<HTMLButtonElement>(
       '.edit-override-btn[data-video-id="v2"]'
@@ -241,9 +265,9 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       .click();
     await new Promise((r) => setTimeout(r, 15));
 
-    // v2 is now in the preview table with an overridden marker, and no extra OpenRouter call occurred
+    // v2 is now in the preview list with an overridden marker, and no extra OpenRouter call occurred
     expect(openRouterCalls).toBe(2);
-    const v2Row = container.querySelector('#preview-table tr[data-video-id="v2"]');
+    const v2Row = container.querySelector('#preview-table [data-video-id="v2"]');
     expect(v2Row).not.toBeNull();
     expect(v2Row?.textContent).toContain('Fun:9*');
     expect(v2Row?.textContent).toContain('overridden');
@@ -265,7 +289,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       .click();
     await new Promise((r) => setTimeout(r, 15));
     expect(
-      container.querySelector('#preview-table tr[data-video-id="v2"]')
+      container.querySelector('#preview-table [data-video-id="v2"]')
     ).toBeNull();
 
     // 8. Explicit apply: preview without apply leaves applyTriggered false; clicking Apply + Confirm runs apply
@@ -324,8 +348,8 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
         ok: true,
         state: await orchestrator.getStatusAndPreview(),
       }),
-      cancelApply: async () => {},
-      openOptions: () => {},
+      cancelApply: async () => { },
+      openOptions: () => { },
     });
 
     // When scoring is active, Stop Scoring button is visible
@@ -397,8 +421,8 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
         ok: true,
         state: await orchestrator.getStatusAndPreview(),
       }),
-      cancelApply: async () => {},
-      openOptions: () => {},
+      cancelApply: async () => { },
+      openOptions: () => { },
     });
 
     // 1. Priority dropdown is rendered beside Mood selector
@@ -430,6 +454,114 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     expect(changedPriorityValue).toBe('most_recent_published');
     const updatedSettings = await store.getSettings();
     expect(updatedSettings.queuePriority).toBe('most_recent_published');
+  });
+
+  it('renders responsive Queue Card List with thumbnail, channel, duration, lane badge, and expandable drawer', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({
+      ...defaultSettings,
+      goals: [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }],
+    });
+
+    const videosWithMeta: Video[] = [
+      {
+        id: 'dQw4w9WgXcQ',
+        title: 'Learn Rust Concurrency in Depth',
+        channel: 'Rust Mastery',
+        durationSeconds: 1245,
+        descriptionExcerpt: '',
+        position: 1,
+      },
+    ];
+    await store.saveVideos(videosWithMeta);
+    await store.saveScores(
+      [{ id: 'dQw4w9WgXcQ', theme: 'concurrency', relevance: { g1: 9 }, fun: 6 }],
+      [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }]
+    );
+
+    const orchestrator = new BackgroundOrchestrator(store);
+
+    await mountSidePanel(container, {
+      getState: () => orchestrator.getStatusAndPreview(),
+      readList: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      scorePending: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      changeMode: async () => orchestrator.getStatusAndPreview(),
+      saveOverride: async () => orchestrator.getStatusAndPreview(),
+      clearOverride: async () => orchestrator.getStatusAndPreview(),
+      applyQueue: async () => ({
+        ok: true,
+        state: await orchestrator.getStatusAndPreview(),
+      }),
+      cancelApply: async () => { },
+      openOptions: () => { },
+    });
+
+    // 1. Verifies queue card list container and card exist
+    const list = container.querySelector('#preview-table.queue-card-list');
+    expect(list).not.toBeNull();
+    const card = container.querySelector('.queue-card[data-video-id="dQw4w9WgXcQ"]');
+    expect(card).not.toBeNull();
+
+    // 2. Thumbnail with standard YouTube mqdefault URL
+    const thumb = card?.querySelector<HTMLImageElement>('.queue-card-thumb');
+    expect(thumb).not.toBeNull();
+    expect(thumb?.getAttribute('src')).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+
+    // 3. Channel, duration, and position overlay
+    expect(card?.querySelector('.queue-card-pos')?.textContent).toBe('#1');
+    expect(card?.querySelector('.queue-card-duration')?.textContent).toBe('20:45');
+    expect(card?.querySelector('.queue-card-channel')?.textContent).toBe('Rust Mastery');
+    expect(card?.querySelector('.queue-card-title')?.textContent).toBe('Learn Rust Concurrency in Depth');
+
+    // 4. Lane badge cleanly rendered
+    const laneBadge = card?.querySelector('.lane-badge');
+    expect(laneBadge).not.toBeNull();
+    expect(laneBadge?.classList.contains('lane-useful')).toBe(true);
+    expect(laneBadge?.textContent).toBe('Useful: Rust');
+
+    // 5. Expandable per-card drawer exists with summary and breakdown
+    const drawer = card?.querySelector('details.queue-drawer');
+    expect(drawer).not.toBeNull();
+    const drawerSummary = drawer?.querySelector('summary.queue-drawer-summary');
+    expect(drawerSummary).not.toBeNull();
+    expect(drawerSummary?.textContent).toContain('Scores & Overrides');
+    expect(drawerSummary?.textContent).toContain('Fun:6');
+
+    // 6. Goal allocation bar is visible while unbordered breakdown is hidden
+    const allocBar = container.querySelector('.goal-alloc-bar');
+    expect(allocBar).not.toBeNull();
+    const hiddenBreakdown = container.querySelector<HTMLElement>('#goal-minutes-totals');
+    expect(hiddenBreakdown?.style.display).toBe('none');
+
+    // Hover on allocation segment reveals tooltip with color meaning
+    const seg = container.querySelector<HTMLElement>('.goal-alloc-seg');
+    expect(seg).not.toBeNull();
+    const tooltip = container.querySelector<HTMLElement>('#goal-alloc-tooltip');
+    expect(tooltip).not.toBeNull();
+    expect(tooltip?.classList.contains('visible')).toBe(false);
+
+    seg?.dispatchEvent(new Event('mouseenter'));
+    expect(tooltip?.classList.contains('visible')).toBe(true);
+    expect(tooltip?.textContent).toContain('Rust');
+    expect(tooltip?.textContent).toContain('21 min');
+
+    seg?.dispatchEvent(new Event('mouseleave'));
+    expect(tooltip?.classList.contains('visible')).toBe(false);
+
+    // Drawer body contains score breakdown and Edit Scores button
+    const drawerBody = drawer?.querySelector('.queue-drawer-body');
+    expect(drawerBody?.textContent).toContain('Fun Score');
+    expect(drawerBody?.textContent).toContain('Goal Relevance');
+    expect(drawerBody?.querySelector('.edit-override-btn')).not.toBeNull();
   });
 });
 

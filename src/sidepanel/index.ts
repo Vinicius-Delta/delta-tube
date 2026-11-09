@@ -29,6 +29,8 @@ export interface SidePanelDeps {
   }>;
 }
 
+const GOAL_ACCENTS = ['#38bdf8', '#34d399', '#c084fc', '#fbbf24', '#f472b6', '#a78bfa', '#2dd4bf'];
+
 export function formatDuration(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
@@ -107,10 +109,6 @@ export async function mountSidePanel(
   let isStoppingScoring = false;
   let applyProgress: ApplyProgressEvent | null = null;
   let applySummaryMessage: string | null = null;
-  let showKeyEditor = false;
-  let draftSidePanelKey = '';
-  let sidePanelKeyMessage = '';
-  let sidePanelKeyError = false;
 
   const render = () => {
     const goalNameMap = new Map<string, string>();
@@ -120,14 +118,10 @@ export async function mountSidePanel(
 
     const totalVideos = state.videos.length;
     const scoringActive = isScoringLocal || Boolean(state.isScoring);
-    const hasKeyAuthIssue = Boolean(
-      state.missingApiKey ||
-      (state.lastError &&
-        (state.lastError.includes('401') ||
-          state.lastError.toLowerCase().includes('user not found') ||
-          state.lastError.toLowerCase().includes('api key')))
+    const totalGoalMinutes = state.settings.goals.reduce(
+      (acc, g) => acc + (state.preview?.goalMinutesTotal[g.id] ?? 0),
+      0
     );
-    const keyEditorExpanded = showKeyEditor || hasKeyAuthIssue;
 
     container.innerHTML = `
       <h1>
@@ -163,6 +157,7 @@ export async function mountSidePanel(
         ${state.missingApiKey
         ? `<div class="alert alert-warn" id="missing-key-prompt">
                 OpenRouter API key not configured. Add your key in Options before scoring.
+                <div style="margin-top: 6px;"><button type="button" class="secondary open-options-action-btn">Configure API Key</button></div>
               </div>`
         : ''
       }
@@ -185,26 +180,6 @@ export async function mountSidePanel(
         ? `<div class="alert alert-error" id="error-banner">${escapeHtml(state.lastError)}</div>`
         : ''
       }
-
-        <div style="margin-bottom: 8px; padding: 6px 8px; background: #0b1120; border: 1px solid var(--border); border-radius: 6px; font-size: 0.78rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span>OpenRouter Key: <code>${state.hasApiKey ? escapeHtml(state.maskedApiKey) : 'Not set'}</code></span>
-            <button type="button" class="secondary" id="toggle-key-editor-btn" style="padding: 2px 6px; font-size: 0.72rem;">
-              ${keyEditorExpanded ? 'Hide' : 'Change / Verify Key'}
-            </button>
-          </div>
-          ${keyEditorExpanded
-        ? `<div style="margin-top: 6px; display: flex; gap: 6px;">
-                  <input type="password" id="sidepanel-api-key-input" value="${escapeAttr(draftSidePanelKey)}" placeholder="Paste sk-or-v1-... key here" style="flex: 1;" autocomplete="off" />
-                  <button type="button" id="sidepanel-save-key-btn">Save & Verify</button>
-                </div>`
-        : ''
-      }
-          ${sidePanelKeyMessage
-        ? `<div style="margin-top: 4px; color: ${sidePanelKeyError ? 'var(--danger)' : 'var(--useful)'};">${escapeHtml(sidePanelKeyMessage)}</div>`
-        : ''
-      }
-        </div>
 
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
@@ -254,50 +229,86 @@ export async function mountSidePanel(
       ${!state.noGoalsConfigured && state.preview
         ? `
         <div class="card" id="preview-card">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
-            <h2 style="margin: 0;">Planned Queue Preview (${state.preview.queue.length}/${state.settings.k})</h2>
-            <div style="display: flex; gap: 10px; align-items: center; font-size: 0.8rem;">
-              <label style="display: flex; align-items: center; gap: 6px;">
-                Priority:
-                <select id="preview-priority-select">
-                  <option value="relevance" ${state.settings.queuePriority === 'relevance' ? 'selected' : ''}>Relevance</option>
-                  <option value="most_recent_published" ${state.settings.queuePriority === 'most_recent_published' ? 'selected' : ''}>Most Recent</option>
-                  <option value="most_recent_added" ${state.settings.queuePriority === 'most_recent_added' ? 'selected' : ''}>Recently Added</option>
-                  <option value="most_popular" ${state.settings.queuePriority === 'most_popular' ? 'selected' : ''}>Most Popular</option>
-                </select>
-              </label>
-              <label style="display: flex; align-items: center; gap: 6px;">
-                Mood:
-                <select id="preview-mode-select">
-                  <option value="Focus" ${state.settings.mode === 'Focus' ? 'selected' : ''}>Focus (UUUF)</option>
-                  <option value="Balanced" ${state.settings.mode === 'Balanced' ? 'selected' : ''}>Balanced (UUF)</option>
-                  <option value="Chill" ${state.settings.mode === 'Chill' ? 'selected' : ''}>Chill (UFF)</option>
-                </select>
-              </label>
-            </div>
+          <div class="preview-header">
+            <h2 class="preview-title">Planned Queue Preview <span class="preview-count">(${state.preview.queue.length}/${state.settings.k})</span></h2>
+          </div>
+
+          <div class="preview-toolbar">
+            <label class="preview-control">
+              <span class="control-label">Priority</span>
+              <select id="preview-priority-select" class="preview-select">
+                <option value="relevance" ${state.settings.queuePriority === 'relevance' ? 'selected' : ''}>Relevance</option>
+                <option value="most_recent_published" ${state.settings.queuePriority === 'most_recent_published' ? 'selected' : ''}>Most Recent</option>
+                <option value="most_recent_added" ${state.settings.queuePriority === 'most_recent_added' ? 'selected' : ''}>Recently Added</option>
+                <option value="most_popular" ${state.settings.queuePriority === 'most_popular' ? 'selected' : ''}>Most Popular</option>
+              </select>
+            </label>
+            <label class="preview-control">
+              <span class="control-label">Mood</span>
+              <select id="preview-mode-select" class="preview-select">
+                <option value="Focus" ${state.settings.mode === 'Focus' ? 'selected' : ''}>Focus · 3 Learn : 1 Fun</option>
+                <option value="Balanced" ${state.settings.mode === 'Balanced' ? 'selected' : ''}>Balanced · 2 Learn : 1 Fun</option>
+                <option value="Chill" ${state.settings.mode === 'Chill' ? 'selected' : ''}>Chill · 1 Learn : 2 Fun</option>
+              </select>
+            </label>
           </div>
 
           ${state.preview.shortBy > 0 && state.preview.queue.length > 0
           ? `<div class="alert alert-warn" id="short-queue-notice">
-                  Queue contains ${state.preview.queue.length} videos (${state.preview.shortBy} shorter than K = ${state.settings.k}) because no additional eligible videos passed the thresholds.
+                  Queue contains ${state.preview.queue.length} videos (${state.preview.shortBy} below target queue size of ${state.settings.k}) because no additional eligible videos passed the thresholds.
                 </div>`
           : ''
         }
 
           <!-- Per-goal minute totals -->
-          <div class="counts-row" id="goal-minutes-totals">
-            ${state.settings.goals
-          .map(
-            (g) =>
-              `<span class="stat-pill" data-goal-minutes="${g.id}">${escapeHtml(g.name)}: <strong>${Math.round(state.preview?.goalMinutesTotal[g.id] ?? 0)} min</strong></span>`
-          )
+          <div class="goal-distribution-card" id="goal-distribution-wrap">
+            <div class="goal-alloc-bar-wrap">
+              <div class="goal-alloc-bar" role="progressbar" aria-label="Goal Time Distribution">
+                ${totalGoalMinutes > 0
+          ? state.settings.goals
+            .map((g, idx) => {
+              const mins = state.preview?.goalMinutesTotal[g.id] ?? 0;
+              const pct = (mins / totalGoalMinutes) * 100;
+              if (pct <= 0) return '';
+              const color = GOAL_ACCENTS[idx % GOAL_ACCENTS.length];
+              return `<div
+                    class="goal-alloc-seg"
+                    data-goal-id="${g.id}"
+                    data-goal-name="${escapeAttr(g.name)}"
+                    data-goal-mins="${Math.round(mins)}"
+                    data-goal-pct="${Math.round(pct)}"
+                    data-goal-color="${color}"
+                    style="width: ${pct.toFixed(1)}%; background: ${color};"
+                    title="${escapeAttr(g.name)}: ${Math.round(mins)} min (${Math.round(pct)}%)"
+                  ></div>`;
+            })
+            .join('')
+          : '<div class="goal-alloc-seg empty" style="width: 100%;"></div>'}
+              </div>
+              <div class="goal-alloc-tooltip" id="goal-alloc-tooltip" role="tooltip" aria-hidden="true"></div>
+            </div>
+            <!-- Visually hidden breakdown for DOM/test accessibility -->
+            <div class="goal-breakdown-row" id="goal-minutes-totals" style="display: none;">
+              ${state.settings.goals
+          .map((g, idx) => {
+            const mins = Math.round(state.preview?.goalMinutesTotal[g.id] ?? 0);
+            const color = GOAL_ACCENTS[idx % GOAL_ACCENTS.length];
+            return `
+                  <span class="goal-stat-item" data-goal-minutes="${g.id}">
+                    <span class="goal-dot" style="background: ${color};" aria-hidden="true"></span>
+                    <span class="goal-stat-name" title="${escapeAttr(g.name)}">${escapeHtml(g.name)}:</span>
+                    <strong class="goal-stat-val">${mins} min</strong>
+                  </span>
+                `;
+          })
           .join('')}
+            </div>
           </div>
 
           <!-- 9.4 Explicit Apply Controls -->
           <div style="margin: 10px 0;" id="apply-controls">
             ${isApplying
-          ? `<div class="card" style="margin: 0; background: #0b1120;">
+          ? `<div class="apply-progress-panel" id="apply-progress-panel">
                     <div>Applying queue to Watch Later... <strong>${applyProgress?.completedMoves ?? 0} / ${applyProgress?.totalMoves ?? state.preview.queue.length}</strong> moves</div>
                     <div class="progress-bar-outer">
                       <div class="progress-bar-inner" style="width: ${applyProgress && applyProgress.totalMoves > 0
@@ -319,7 +330,7 @@ export async function mountSidePanel(
                         <button type="button" class="secondary" id="abort-apply-btn">Cancel</button>
                       </div>
                     </div>`
-            : `<button type="button" id="start-apply-btn" ${state.preview.queue.length === 0 ? 'disabled' : ''
+            : `<button type="button" class="apply-queue-btn" id="start-apply-btn" ${state.preview.queue.length === 0 ? 'disabled' : ''
             }>Apply Queue to Watch Later (${state.preview.queue.length})</button>`
         }
             ${applySummaryMessage
@@ -328,21 +339,9 @@ export async function mountSidePanel(
         }
           </div>
 
-          <!-- Preview Table -->
-          <table id="preview-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Video</th>
-                <th>Dur</th>
-                <th>Lane</th>
-                <th>Theme</th>
-                <th>Scores</th>
-                <th>Edit</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${state.preview.queue
+          <!-- Responsive Queue Card List -->
+          <div id="preview-table" class="queue-card-list" role="list">
+            ${state.preview.queue
           .map((item) => {
             const vid = item.video;
             const eff = item.score;
@@ -358,68 +357,113 @@ export async function mountSidePanel(
                 ? `Useful: ${goalNameMap.get(item.goalId ?? '') ?? item.goalId ?? ''}`
                 : 'Fun';
 
-            const relSummary = state.settings.goals
-              .map((g) => {
-                const val = eff.relevance[g.id] ?? 0;
-                const isOverridden =
-                  ov?.relevance?.[g.id] !== undefined;
-                return `${escapeHtml(g.name)}:${val}${isOverridden ? '*' : ''}`;
-              })
-              .join(' ');
-
             const funSummary = `Fun:${eff.fun}${ov?.fun !== undefined ? '*' : ''}`;
             const themeOverridden = ov?.theme !== undefined;
+            const isEditing = editingVideoId === vid.id;
+            const pubStr = formatRelativeDate(vid.publishedAt);
+            const viewsStr = formatViewCount(vid.viewCount);
 
             return `
-                    <tr data-video-id="${vid.id}">
-                      <td>${item.position}</td>
-                      <td>
-                        <a href="https://www.youtube.com/watch?v=${encodeURIComponent(vid.id)}&list=WL" target="_blank" rel="noreferrer">${escapeHtml(vid.title)}</a>
-                        <div style="color: var(--muted); font-size: 0.72rem;">${escapeHtml(vid.channel)}</div>
-                        ${(() => {
-                const pubStr = formatRelativeDate(vid.publishedAt);
-                const viewsStr = formatViewCount(vid.viewCount);
-                if (!pubStr && !viewsStr) return '';
-                return `
-                            <div class="video-meta-badges" style="display: flex; gap: 4px; margin-top: 2px;">
-                              ${pubStr ? `<span class="stat-pill badge-pub" style="font-size: 0.68rem; padding: 1px 4px;">${escapeHtml(pubStr)}</span>` : ''}
-                              ${viewsStr ? `<span class="stat-pill badge-views" style="font-size: 0.68rem; padding: 1px 4px;">${escapeHtml(viewsStr)}</span>` : ''}
+                  <div class="queue-card${hasOverride ? ' has-override' : ''}" data-video-id="${vid.id}" role="listitem">
+                    <div class="queue-card-main">
+                      <div class="queue-card-thumb-wrap">
+                        <span class="queue-card-pos" title="Queue Position">#${item.position}</span>
+                        <img
+                          src="https://i.ytimg.com/vi/${encodeURIComponent(vid.id)}/mqdefault.jpg"
+                          alt=""
+                          loading="lazy"
+                          class="queue-card-thumb"
+                          onerror="this.style.display='none'"
+                        />
+                        <span class="queue-card-duration">${formatDuration(vid.durationSeconds)}</span>
+                      </div>
+
+                      <div class="queue-card-info">
+                        <a
+                          href="https://www.youtube.com/watch?v=${encodeURIComponent(vid.id)}&list=WL"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="queue-card-title"
+                          title="${escapeAttr(vid.title)}"
+                        >${escapeHtml(vid.title)}</a>
+
+                        <div class="queue-card-channel-row">
+                          <span class="queue-card-channel" title="${escapeAttr(vid.channel)}">${escapeHtml(vid.channel)}</span>
+                          ${pubStr ? `<span class="meta-separator" aria-hidden="true">·</span><span class="badge-pub">${escapeHtml(pubStr)}</span>` : ''}
+                          ${viewsStr ? `<span class="meta-separator" aria-hidden="true">·</span><span class="badge-views">${escapeHtml(viewsStr)}</span>` : ''}
+                        </div>
+
+                        <div class="queue-card-badges-row">
+                          <span class="lane-badge ${item.lane === 'useful' ? 'lane-useful' : 'lane-fun'}">${escapeHtml(laneLabel)}</span>
+                          <span class="theme-pill" title="Theme">${escapeHtml(eff.theme)}</span>
+                          ${themeOverridden ? `<span class="manual-marker" title="Manually overridden">theme*</span>` : ''}
+                          ${hasOverride ? `<span class="manual-marker" title="Score override active">overridden</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <details class="queue-drawer"${isEditing ? ' open' : ''}>
+                      <summary class="queue-drawer-summary">
+                        <div class="drawer-summary-left">
+                          <span class="drawer-summary-title">Scores &amp; Overrides</span>
+                          ${hasOverride ? `<span class="manual-marker">custom</span>` : ''}
+                        </div>
+                        <div class="drawer-summary-right">
+                          <span class="stat-pill drawer-pill-fun">${escapeHtml(funSummary)}</span>
+                          <svg class="drawer-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                          </svg>
+                        </div>
+                      </summary>
+
+                      <div class="queue-drawer-body">
+                        ${isEditing
+                ? renderOverrideEditor(vid, eff, ov, state.settings.goals)
+                : `
+                            <div class="drawer-scores-breakdown">
+                              <div class="drawer-breakdown-row">
+                                <span class="drawer-label">Fun Score</span>
+                                <span class="drawer-value"><strong>${eff.fun}</strong> / 10 ${ov?.fun !== undefined ? '<span class="manual-marker">manual</span>' : ''}</span>
+                              </div>
+                              ${state.settings.goals.length > 0
+                  ? `
+                                  <div class="drawer-goals-header">Goal Relevance</div>
+                                  <div class="drawer-goals-grid">
+                                    ${state.settings.goals
+                    .map((g) => {
+                      const val = eff.relevance[g.id] ?? 0;
+                      const isOverridden = ov?.relevance?.[g.id] !== undefined;
+                      return `
+                                          <div class="drawer-goal-item">
+                                            <span class="drawer-goal-name" title="${escapeAttr(g.name)}">${escapeHtml(g.name)}</span>
+                                            <span class="drawer-goal-val">
+                                              <strong>${val}</strong>/10${isOverridden ? '<span class="manual-marker">*</span>' : ''}
+                                            </span>
+                                          </div>
+                                        `;
+                    })
+                    .join('')}
+                                  </div>
+                                `
+                  : ''
+                }
                             </div>
-                          `;
-              })()}
-                      </td>
-                      <td>${formatDuration(vid.durationSeconds)}</td>
-                      <td class="${item.lane === 'useful' ? 'lane-useful' : 'lane-fun'}">${escapeHtml(laneLabel)}</td>
-                      <td>
-                        ${escapeHtml(eff.theme)}
-                        ${themeOverridden ? `<span class="manual-marker" title="Manually overridden">manual</span>` : ''}
-                      </td>
-                      <td>
-                        <div>${escapeHtml(funSummary)}</div>
-                        <div style="color: var(--muted); font-size: 0.72rem;">${relSummary}</div>
-                        ${hasOverride ? `<span class="manual-marker">overridden</span>` : ''}
-                      </td>
-                      <td>
-                        <button type="button" class="secondary edit-override-btn" data-video-id="${vid.id}">Edit</button>
-                        ${hasOverride
-                ? `<button type="button" class="secondary revert-override-btn" data-video-id="${vid.id}" style="margin-top: 4px;">Revert</button>`
-                : ''
+                            <div class="drawer-actions">
+                              <button type="button" class="secondary edit-override-btn" data-video-id="${vid.id}">Edit Scores</button>
+                              ${hasOverride
+                  ? `<button type="button" class="secondary revert-override-btn" data-video-id="${vid.id}">Revert</button>`
+                  : ''
+                }
+                            </div>
+                          `
               }
-                      </td>
-                    </tr>
-                    ${editingVideoId === vid.id
-                ? `<tr>
-                            <td colspan="7">
-                              ${renderOverrideEditor(vid, eff, ov, state.settings.goals)}
-                            </td>
-                          </tr>`
-                : ''
-              }
-                  `;
+                      </div>
+                    </details>
+                  </div>
+                `;
           })
           .join('')}
-            </tbody>
-          </table>
+          </div>
 
           <!-- All Scored Videos Override Section (so videos currently outside top-K can also be boosted into the queue) -->
           ${renderNonQueuedScoredVideos(state, editingVideoId)}
@@ -432,9 +476,9 @@ export async function mountSidePanel(
       ${state.preview && state.preview.cleanup.length > 0
         ? `
         <div class="card" id="cleanup-card">
-          <h2>Cleanup Candidates (${state.preview.cleanup.length})</h2>
+          <h2>Low-Relevance Candidates (${state.preview.cleanup.length})</h2>
           <p style="color: var(--muted); font-size: 0.78rem; margin-top: 0;">
-            Videos with relevance &lt; 3 for all goals and fun &lt; 3:
+            Low-relevance candidates with low alignment across all goals and fun (suggested for cleanup):
           </p>
           <ul id="cleanup-list" style="margin: 0; padding-left: 18px;">
             ${state.preview.cleanup
@@ -465,28 +509,30 @@ export async function mountSidePanel(
   ) => {
     return `
       <div class="override-editor" data-editor-for="${video.id}">
-        <div style="font-weight: 600; margin-bottom: 6px;">Override scores for "${escapeHtml(video.title)}"</div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-          <label>
-            Theme:
+        <div class="override-editor-title">Override scores for "${escapeHtml(video.title)}"</div>
+        <div class="override-editor-fields">
+          <label class="override-field">
+            <span class="override-label">Theme</span>
             <input type="text" class="ov-theme-input" value="${escapeAttr(eff.theme)}" />
           </label>
-          <label>
-            Fun (0–10):
-            <input type="number" min="0" max="10" step="1" class="ov-fun-input" value="${eff.fun}" style="width: 60px;" />
-          </label>
-          ${goals
+          <div class="override-scores-grid">
+            <label class="override-field">
+              <span class="override-label">Fun (0–10)</span>
+              <input type="number" min="0" max="10" step="1" class="ov-fun-input" value="${eff.fun}" />
+            </label>
+            ${goals
         .map(
           (g) => `
-            <label>
-              ${escapeHtml(g.name)} (0–10):
-              <input type="number" min="0" max="10" step="1" class="ov-rel-input" data-goal-id="${g.id}" value="${eff.relevance[g.id] ?? 0}" style="width: 60px;" />
-            </label>
-          `
+              <label class="override-field">
+                <span class="override-label" title="${escapeAttr(g.name)}">${escapeHtml(g.name)} (0–10)</span>
+                <input type="number" min="0" max="10" step="1" class="ov-rel-input" data-goal-id="${g.id}" value="${eff.relevance[g.id] ?? 0}" />
+              </label>
+            `
         )
         .join('')}
+          </div>
         </div>
-        <div style="display: flex; gap: 6px;">
+        <div class="override-editor-actions">
           <button type="button" class="save-override-btn" data-video-id="${video.id}">Save Override</button>
           ${ov
         ? `<button type="button" class="secondary revert-override-btn" data-video-id="${video.id}">Revert to Model Score</button>`
@@ -508,10 +554,14 @@ export async function mountSidePanel(
     );
     if (otherScored.length === 0) return '';
 
+    const isEditorOpenInOther = Boolean(
+      activeEditorId && otherScored.some((v) => v.id === activeEditorId)
+    );
+
     return `
-      <details style="margin-top: 10px;" open>
+      <details style="margin-top: 10px;" id="other-scored-details"${isEditorOpenInOther ? ' open' : ''}>
         <summary style="cursor: pointer; color: var(--muted); font-size: 0.8rem;">
-          Other Scored Videos Outside Top-${st.settings.k} (${otherScored.length})
+          Other Scored Videos Outside Target Queue (${otherScored.length})
         </summary>
         <div style="margin-top: 6px;">
           ${otherScored
@@ -552,44 +602,9 @@ export async function mountSidePanel(
     container
       .querySelector('#prompt-options-btn')
       ?.addEventListener('click', () => deps.openOptions());
-
     container
-      .querySelector('#toggle-key-editor-btn')
-      ?.addEventListener('click', () => {
-        showKeyEditor = !showKeyEditor;
-        render();
-      });
-
-    const spKeyInput = container.querySelector<HTMLInputElement>(
-      '#sidepanel-api-key-input'
-    );
-    if (spKeyInput) {
-      spKeyInput.addEventListener('input', () => {
-        draftSidePanelKey = spKeyInput.value;
-      });
-    }
-
-    container
-      .querySelector('#sidepanel-save-key-btn')
-      ?.addEventListener('click', async () => {
-        if (!deps.saveAndTestApiKey) return;
-        const candidate = draftSidePanelKey.trim();
-        sidePanelKeyMessage = 'Verifying key with OpenRouter...';
-        sidePanelKeyError = false;
-        render();
-        const res = await deps.saveAndTestApiKey(candidate);
-        if (res.state) state = res.state;
-        if (res.ok) {
-          draftSidePanelKey = '';
-          showKeyEditor = false;
-          sidePanelKeyError = false;
-          sidePanelKeyMessage = `Verified with OpenRouter! ${res.info ?? ''}`;
-        } else {
-          sidePanelKeyError = true;
-          sidePanelKeyMessage = res.error ?? 'Key verification failed.';
-        }
-        render();
-      });
+      .querySelectorAll('.open-options-action-btn')
+      .forEach((btn) => btn.addEventListener('click', () => deps.openOptions()));
 
     container
       .querySelector('#read-list-btn')
@@ -774,6 +789,36 @@ export async function mountSidePanel(
         }
         render();
       });
+
+    const allocBarWrap = container.querySelector('.goal-alloc-bar-wrap');
+    const allocTooltip = container.querySelector<HTMLElement>('#goal-alloc-tooltip');
+    if (allocBarWrap && allocTooltip) {
+      const segs = allocBarWrap.querySelectorAll<HTMLElement>('.goal-alloc-seg');
+      segs.forEach((seg) => {
+        seg.addEventListener('mouseenter', () => {
+          const name = seg.getAttribute('data-goal-name');
+          const mins = seg.getAttribute('data-goal-mins');
+          const pct = seg.getAttribute('data-goal-pct');
+          const color = seg.getAttribute('data-goal-color');
+          if (!name) return;
+
+          allocTooltip.innerHTML = `<span class="goal-dot" style="background: ${color};"></span><span>${escapeHtml(name)}: <strong>${mins} min</strong> (${pct}%)</span>`;
+
+          const wrapRect = allocBarWrap.getBoundingClientRect();
+          const segRect = seg.getBoundingClientRect();
+          if (wrapRect.width > 0) {
+            let segCenter = segRect.left + segRect.width / 2 - wrapRect.left;
+            segCenter = Math.max(60, Math.min(wrapRect.width - 60, segCenter));
+            allocTooltip.style.left = `${Math.round(segCenter)}px`;
+          }
+          allocTooltip.classList.add('visible');
+        });
+
+        seg.addEventListener('mouseleave', () => {
+          allocTooltip.classList.remove('visible');
+        });
+      });
+    }
 
     container
       .querySelector('#cancel-apply-btn')
