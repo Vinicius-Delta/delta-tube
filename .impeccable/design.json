@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-09T19:56:00-03:00",
+  "title": "Design System: DeltaTube Zen Curator",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Restrained YouTube Crimson",
+        "canonical": "#cc0000",
+        "tonalRamp": [
+          "#2b0000",
+          "#520000",
+          "#7a0000",
+          "#a30000",
+          "#cc0000",
+          "#e50914",
+          "#ff6b6b",
+          "#ffd6d6"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Crimson Hover Signal",
+        "canonical": "#e50914",
+        "tonalRamp": [
+          "#300003",
+          "#5c0006",
+          "#8a0009",
+          "#b8040e",
+          "#e50914",
+          "#ff3b44",
+          "#ff858a",
+          "#ffe0e2"
+        ]
+      },
+      "primary-subtle": {
+        "role": "primary",
+        "displayName": "Crimson Subtle Wash",
+        "canonical": "rgba(204, 0, 0, 0.15)",
+        "tonalRamp": [
+          "rgba(204, 0, 0, 0.05)",
+          "rgba(204, 0, 0, 0.10)",
+          "rgba(204, 0, 0, 0.15)",
+          "rgba(204, 0, 0, 0.25)",
+          "rgba(204, 0, 0, 0.35)",
+          "rgba(204, 0, 0, 0.50)",
+          "rgba(204, 0, 0, 0.65)",
+          "rgba(204, 0, 0, 0.85)"
+        ]
+      },
+      "goal-useful": {
+        "role": "secondary",
+        "displayName": "Sage Emerald (Useful Lane)",
+        "canonical": "#22c55e",
+        "tonalRamp": [
+          "#052e16",
+          "#14532d",
+          "#166534",
+          "#15803d",
+          "#22c55e",
+          "#4ade80",
+          "#86efac",
+          "#dcfce7"
+        ]
+      },
+      "goal-useful-subtle": {
+        "role": "secondary",
+        "displayName": "Sage Emerald Subtle Fill",
+        "canonical": "rgba(34, 197, 94, 0.15)",
+        "tonalRamp": [
+          "rgba(34, 197, 94, 0.05)",
+          "rgba(34, 197, 94, 0.10)",
+          "rgba(34, 197, 94, 0.15)",
+          "rgba(34, 197, 94, 0.22)",
+          "rgba(34, 197, 94, 0.30)",
+          "rgba(34, 197, 94, 0.45)",
+          "rgba(34, 197, 94, 0.65)",
+          "rgba(34, 197, 94, 0.85)"
+        ]
+      },
+      "goal-useful-border": {
+        "role": "secondary",
+        "displayName": "Sage Emerald Badge Border",
+        "canonical": "rgba(34, 197, 94, 0.3)",
+        "tonalRamp": [
+          "rgba(34, 197, 94, 0.10)",
+          "rgba(34, 197, 94, 0.20)",
+          "rgba(34, 197, 94, 0.30)",
+          "rgba(34, 197, 94, 0.40)",
+          "rgba(34, 197, 94, 0.55)",
+          "rgba(34, 197, 94, 0.70)",
+          "rgba(34, 197, 94, 0.85)",
+          "rgba(34, 197, 94, 1.00)"
+        ]
+      },
+      "goal-fun": {
+        "role": "secondary",
+        "displayName": "Muted Lilac (Fun Lane)",
+        "canonical": "#c084fc",
+        "tonalRamp": [
+          "#2e1065",
+          "#4c1d95",
+          "#6b21a8",
+          "#9333ea",
+          "#c084fc",
+          "#d8b4fe",
+          "#e9d5ff",
+          "#f5f3ff"
+        ]
+      },
+      "goal-fun-subtle": {
+        "role": "secondary",
+        "displayName": "Muted Lilac Subtle Fill",
+        "canonical": "rgba(192, 132, 252, 0.15)",
+        "tonalRamp": [
+          "rgba(192, 132, 252, 0.05)",
+          "rgba(192, 132, 252, 0.10)",
+          "rgba(192, 132, 252, 0.15)",
+          "rgba(192, 132, 252, 0.22)",
+          "rgba(192, 132, 252, 0.30)",
+          "rgba(192, 132, 252, 0.45)",
+          "rgba(192, 132, 252, 0.65)",
+          "rgba(192, 132, 252, 0.85)"
+        ]
+      },
+      "goal-fun-border": {
+        "role": "secondary",
+        "displayName": "Muted Lilac Badge Border",
+        "canonical": "rgba(192, 132, 252, 0.3)",
+        "tonalRamp": [
+          "rgba(192, 132, 252, 0.10)",
+          "rgba(192, 132, 252, 0.20)",
+          "rgba(192, 132, 252, 0.30)",
+          "rgba(192, 132, 252, 0.40)",
+          "rgba(192, 132, 252, 0.55)",
+          "rgba(192, 132, 252, 0.70)",
+          "rgba(192, 132, 252, 0.85)",
+          "rgba(192, 132, 252, 1.00)"
+        ]
+      },
+      "status-warn": {
+        "role": "tertiary",
+        "displayName": "Override Amber",
+        "canonical": "#f59e0b",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#d97706",
+          "#f59e0b",
+          "#fbbf24",
+          "#fde68a",
+          "#fffbeb"
+        ]
+      },
+      "status-warn-subtle": {
+        "role": "tertiary",
+        "displayName": "Override Amber Subtle Fill",
+        "canonical": "rgba(245, 158, 11, 0.15)",
+        "tonalRamp": [
+          "rgba(245, 158, 11, 0.05)",
+          "rgba(245, 158, 11, 0.10)",
+          "rgba(245, 158, 11, 0.15)",
+          "rgba(245, 158, 11, 0.25)",
+          "rgba(245, 158, 11, 0.35)",
+          "rgba(245, 158, 11, 0.50)",
+          "rgba(245, 158, 11, 0.70)",
+          "rgba(245, 158, 11, 0.90)"
+        ]
+      },
+      "status-warn-border": {
+        "role": "tertiary",
+        "displayName": "Override Amber Border",
+        "canonical": "rgba(245, 158, 11, 0.3)",
+        "tonalRamp": [
+          "rgba(245, 158, 11, 0.10)",
+          "rgba(245, 158, 11, 0.20)",
+          "rgba(245, 158, 11, 0.30)",
+          "rgba(245, 158, 11, 0.40)",
+          "rgba(245, 158, 11, 0.55)",
+          "rgba(245, 158, 11, 0.70)",
+          "rgba(245, 158, 11, 0.85)",
+          "rgba(245, 158, 11, 1.00)"
+        ]
+      },
+      "status-danger": {
+        "role": "tertiary",
+        "displayName": "Signal Stop Red",
+        "canonical": "#ef4444",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#dc2626",
+          "#ef4444",
+          "#f87171",
+          "#fca5a5",
+          "#fef2f2"
+        ]
+      },
+      "status-danger-hover": {
+        "role": "tertiary",
+        "displayName": "Signal Stop Red Hover",
+        "canonical": "#dc2626",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#dc2626",
+          "#ef4444",
+          "#f87171",
+          "#fee2e2"
+        ]
+      },
+      "status-danger-subtle": {
+        "role": "tertiary",
+        "displayName": "Signal Stop Red Subtle Fill",
+        "canonical": "rgba(239, 68, 68, 0.15)",
+        "tonalRamp": [
+          "rgba(239, 68, 68, 0.05)",
+          "rgba(239, 68, 68, 0.10)",
+          "rgba(239, 68, 68, 0.15)",
+          "rgba(239, 68, 68, 0.25)",
+          "rgba(239, 68, 68, 0.35)",
+          "rgba(239, 68, 68, 0.50)",
+          "rgba(239, 68, 68, 0.70)",
+          "rgba(239, 68, 68, 0.90)"
+        ]
+      },
+      "status-danger-border": {
+        "role": "tertiary",
+        "displayName": "Signal Stop Red Border",
+        "canonical": "rgba(239, 68, 68, 0.3)",
+        "tonalRamp": [
+          "rgba(239, 68, 68, 0.10)",
+          "rgba(239, 68, 68, 0.20)",
+          "rgba(239, 68, 68, 0.30)",
+          "rgba(239, 68, 68, 0.40)",
+          "rgba(239, 68, 68, 0.55)",
+          "rgba(239, 68, 68, 0.70)",
+          "rgba(239, 68, 68, 0.85)",
+          "rgba(239, 68, 68, 1.00)"
+        ]
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "YouTube Dark Foundation",
+        "canonical": "#0f0f0f",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#0f0f0f",
+          "#161616",
+          "#181818",
+          "#1e1e1e",
+          "#212121",
+          "#272727",
+          "#383838"
+        ]
+      },
+      "surface-inset": {
+        "role": "neutral",
+        "displayName": "Sunken Inset Well",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "#050505",
+          "#0a0a0a",
+          "#0f0f0f",
+          "#141414",
+          "#181818",
+          "#1e1e1e",
+          "#272727",
+          "#333333"
+        ]
+      },
+      "surface-panel": {
+        "role": "neutral",
+        "displayName": "Section Panel Surface",
+        "canonical": "#161616",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#0f0f0f",
+          "#161616",
+          "#1a1a1a",
+          "#1e1e1e",
+          "#242424",
+          "#2e2e2e",
+          "#3f3f3f"
+        ]
+      },
+      "surface-queue-card": {
+        "role": "neutral",
+        "displayName": "Queue Card Surface",
+        "canonical": "#181818",
+        "tonalRamp": [
+          "#0f0f0f",
+          "#141414",
+          "#181818",
+          "#1c1c1c",
+          "#202020",
+          "#272727",
+          "#303030",
+          "#3f3f3f"
+        ]
+      },
+      "surface-card": {
+        "role": "neutral",
+        "displayName": "Elevated Card Surface",
+        "canonical": "#1e1e1e",
+        "tonalRamp": [
+          "#0f0f0f",
+          "#161616",
+          "#1e1e1e",
+          "#212121",
+          "#272727",
+          "#303030",
+          "#383838",
+          "#4a4a4a"
+        ]
+      },
+      "surface-elevated": {
+        "role": "neutral",
+        "displayName": "Elevated Modal Surface",
+        "canonical": "#212121",
+        "tonalRamp": [
+          "#121212",
+          "#181818",
+          "#1e1e1e",
+          "#212121",
+          "#272727",
+          "#323232",
+          "#3d3d3d",
+          "#525252"
+        ]
+      },
+      "surface-hover": {
+        "role": "neutral",
+        "displayName": "Interactive Hover Wash",
+        "canonical": "#272727",
+        "tonalRamp": [
+          "#161616",
+          "#1e1e1e",
+          "#242424",
+          "#272727",
+          "#303030",
+          "#383838",
+          "#454545",
+          "#595959"
+        ]
+      },
+      "border-subtle": {
+        "role": "neutral",
+        "displayName": "Subtle Hairline Border",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "tonalRamp": [
+          "rgba(255, 255, 255, 0.04)",
+          "rgba(255, 255, 255, 0.06)",
+          "rgba(255, 255, 255, 0.08)",
+          "rgba(255, 255, 255, 0.12)",
+          "rgba(255, 255, 255, 0.15)",
+          "rgba(255, 255, 255, 0.22)",
+          "rgba(255, 255, 255, 0.35)",
+          "rgba(255, 255, 255, 0.50)"
+        ]
+      },
+      "border-default": {
+        "role": "neutral",
+        "displayName": "Default Control Border",
+        "canonical": "#2e2e2e",
+        "tonalRamp": [
+          "#1e1e1e",
+          "#262626",
+          "#2e2e2e",
+          "#363636",
+          "#3f3f3f",
+          "#525252",
+          "#666666",
+          "#808080"
+        ]
+      },
+      "border-hover": {
+        "role": "neutral",
+        "displayName": "Hover Boundary Border",
+        "canonical": "#3f3f3f",
+        "tonalRamp": [
+          "#262626",
+          "#2e2e2e",
+          "#363636",
+          "#3f3f3f",
+          "#4d4d4d",
+          "#5e5e5e",
+          "#737373",
+          "#8c8c8c"
+        ]
+      },
+      "border-focus": {
+        "role": "primary",
+        "displayName": "Crimson Focus Ring",
+        "canonical": "rgba(204, 0, 0, 0.65)",
+        "tonalRamp": [
+          "rgba(204, 0, 0, 0.20)",
+          "rgba(204, 0, 0, 0.35)",
+          "rgba(204, 0, 0, 0.50)",
+          "rgba(204, 0, 0, 0.65)",
+          "rgba(204, 0, 0, 0.75)",
+          "rgba(204, 0, 0, 0.85)",
+          "rgba(229, 9, 20, 0.92)",
+          "rgba(229, 9, 20, 1.00)"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Primary Off-White Ink",
+        "canonical": "#f1f1f1",
+        "tonalRamp": [
+          "#3f3f3f",
+          "#595959",
+          "#717171",
+          "#8c8c8c",
+          "#aaaaaa",
+          "#cccccc",
+          "#e0e0e0",
+          "#f1f1f1"
+        ]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Metadata Silver",
+        "canonical": "#aaaaaa",
+        "tonalRamp": [
+          "#2e2e2e",
+          "#474747",
+          "#5e5e5e",
+          "#717171",
+          "#8c8c8c",
+          "#aaaaaa",
+          "#c7c7c7",
+          "#e3e3e3"
+        ]
+      },
+      "text-tertiary": {
+        "role": "neutral",
+        "displayName": "Tertiary Muted Zinc",
+        "canonical": "#717171",
+        "tonalRamp": [
+          "#242424",
+          "#383838",
+          "#4d4d4d",
+          "#5e5e5e",
+          "#717171",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#bfbfbf"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display Header",
+        "purpose": "Top-level Options Page heading (1.45rem, weight 600)."
+      },
+      "headline": {
+        "displayName": "Section Headline",
+        "purpose": "Options section headers (1.05rem) and Side Panel root title (0.9375rem)."
+      },
+      "title": {
+        "displayName": "Card & Video Title",
+        "purpose": "Side Panel card headers and 2-line clamped video titles (0.8125rem, weight 500-600)."
+      },
+      "body": {
+        "displayName": "Interface Body",
+        "purpose": "Default UI copy, form labels, and Goal Copilot chat messages (0.8125rem)."
+      },
+      "label": {
+        "displayName": "Micro Badge & Control Label",
+        "purpose": "Uppercase toolbar labels, semantic lane badges, theme pills, and override markers (0.625rem-0.6875rem)."
+      },
+      "mono": {
+        "displayName": "Tabular Numeric Mono",
+        "purpose": "Durations, rank positions, goal percentages, view counts, and batch counters with tabular-nums."
+      }
+    },
+    "shadows": [
+      {
+        "name": "tooltip-float",
+        "value": "0 4px 12px rgba(0, 0, 0, 0.6)",
+        "purpose": "Separates the floating Goal Horizon Allocation tooltip (.goal-alloc-tooltip) above dark panels."
+      },
+      {
+        "name": "input-focus-ring",
+        "value": "0 0 0 1px rgba(204, 0, 0, 0.65)",
+        "purpose": "Crisp crimson focus ring paired with border-focus on inputs, selects, and textareas."
+      }
+    ],
+    "motion": [
+      {
+        "name": "transition-fast",
+        "value": "0.12s ease",
+        "purpose": "Default hover/focus transition for buttons, links, inputs, and chips."
+      },
+      {
+        "name": "transition-surface",
+        "value": "0.15s ease",
+        "purpose": "Card border and background elevation transitions (.queue-card, .goal-item, section)."
+      },
+      {
+        "name": "ease-out-expo",
+        "value": "0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Progress bar width transitions and expandable drawer chevron rotation."
+      },
+      {
+        "name": "active-press",
+        "value": "scale(0.98)",
+        "purpose": "Tactile active button press feedback (scale(0.99) on full-width .apply-queue-btn)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sidepanel-min",
+        "value": "360px"
+      },
+      {
+        "name": "options-dual-collapse",
+        "value": "860px"
+      },
+      {
+        "name": "options-container-max",
+        "value": "1060px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-commitment crimson CTA used for Apply Queue to Watch Later, Read Watch Later List, and Send.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Apply Queue to Watch Later (10)</button>",
+      "css": ".ds-btn-primary { background: var(--dt-accent-red, #cc0000); color: #ffffff; font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.02em; border: none; padding: 8px 14px; border-radius: var(--dt-radius-md, 8px); cursor: pointer; transition: background 0.12s ease, opacity 0.12s ease, transform 0.08s ease; } .ds-btn-primary:hover { background: var(--dt-accent-red-hover, #e50914); } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid var(--dt-border-focus, rgba(204, 0, 0, 0.65)); outline-offset: 1px; }"
+    },
+    {
+      "name": "Secondary Action Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral dark action button for Options navigation, Add Goal, Discard, and secondary triggers.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">+ Add Goal</button>",
+      "css": ".ds-btn-secondary { background: var(--dt-surface-hover, #272727); color: var(--dt-text-primary, #f1f1f1); font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.01em; border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); padding: 6px 12px; border-radius: var(--dt-radius-sm, 4px); cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease; } .ds-btn-secondary:hover { background: #383838; border-color: rgba(255, 255, 255, 0.15); } .ds-btn-secondary:active { transform: scale(0.98); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--dt-border-focus, rgba(204, 0, 0, 0.65)); outline-offset: 1px; }"
+    },
+    {
+      "name": "Danger Stop Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Signal red safety button for stopping LLM batch scoring, cancelling DOM apply, or removing goals.",
+      "html": "<button class=\"ds-btn-danger\" type=\"button\">Cancel Apply</button>",
+      "css": ".ds-btn-danger { background: var(--dt-status-danger, #ef4444); color: #ffffff; font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.01em; border: none; padding: 6px 12px; border-radius: var(--dt-radius-sm, 4px); cursor: pointer; transition: background 0.12s ease, transform 0.08s ease; } .ds-btn-danger:hover { background: var(--dt-status-danger-hover, #dc2626); } .ds-btn-danger:active { transform: scale(0.98); } .ds-btn-danger:focus-visible { outline: 2px solid var(--dt-border-focus, rgba(204, 0, 0, 0.65)); outline-offset: 1px; }"
+    },
+    {
+      "name": "Preview Toolbar & Mode Select",
+      "kind": "nav",
+      "refersTo": "preview-select",
+      "description": "Two-column Side Panel toolbar for switching queue Priority and Mood rhythm.",
+      "html": "<div class=\"ds-preview-toolbar\"><label class=\"ds-preview-control\"><span class=\"ds-control-label\">Priority</span><select class=\"ds-preview-select\"><option>Relevance</option><option>Most Recent</option></select></label><label class=\"ds-preview-control\"><span class=\"ds-control-label\">Mood</span><select class=\"ds-preview-select\"><option>Focus · 3 Learn : 1 Fun</option><option>Balanced · 2 Learn : 1 Fun</option><option>Chill · 1 Learn : 1 Fun</option></select></label></div>",
+      "css": ".ds-preview-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 8px; background: var(--dt-surface-panel, #161616); border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); border-radius: var(--dt-radius-md, 8px); font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); } .ds-preview-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .ds-control-label { color: var(--dt-text-secondary, #aaaaaa); font-size: 0.625rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; } .ds-preview-select { width: 100%; background: var(--dt-surface-inset, #0a0a0a); border: 1px solid var(--dt-border-default, #2e2e2e); border-radius: var(--dt-radius-sm, 4px); color: var(--dt-text-primary, #f1f1f1); padding: 4px 6px; font-size: 0.71875rem; font-family: inherit; cursor: pointer; transition: border-color 0.12s ease, box-shadow 0.12s ease; } .ds-preview-select:hover { border-color: var(--dt-border-hover, #3f3f3f); } .ds-preview-select:focus-visible { border-color: var(--dt-border-focus, rgba(204, 0, 0, 0.65)); outline: none; box-shadow: 0 0 0 1px var(--dt-border-focus, rgba(204, 0, 0, 0.65)); }"
+    },
+    {
+      "name": "Copilot Quick Prompt Chip",
+      "kind": "chip",
+      "refersTo": "copilot-chip",
+      "description": "Interactive pill chip in Goal Copilot for one-click goal rebalancing prompts.",
+      "html": "<div class=\"ds-chip-row\"><button type=\"button\" class=\"ds-copilot-chip\">⚖️ Equal weights</button><button type=\"button\" class=\"ds-copilot-chip\">💻 70% tech / 30% leisure</button></div>",
+      "css": ".ds-chip-row { display: flex; gap: 6px; flex-wrap: wrap; } .ds-copilot-chip { background: var(--dt-surface-card, #1e1e1e); border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); color: var(--dt-text-primary, #f1f1f1); padding: 3px 9px; border-radius: var(--dt-radius-full, 9999px); font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease; } .ds-copilot-chip:hover { background: var(--dt-surface-hover, #272727); border-color: var(--dt-border-hover, #3f3f3f); } .ds-copilot-chip:active { transform: scale(0.98); } .ds-copilot-chip:focus-visible { outline: 2px solid var(--dt-border-focus, rgba(204, 0, 0, 0.65)); outline-offset: 1px; }"
+    },
+    {
+      "name": "Goal Horizon Allocation Bar",
+      "kind": "custom",
+      "description": "Signature multi-segment bar showing watched-minute distribution across learning goals and fun lanes.",
+      "html": "<div class=\"ds-goal-dist-card\"><div class=\"ds-goal-bar\"><div class=\"ds-goal-seg\" style=\"width: 58%; background: #22c55e;\"></div><div class=\"ds-goal-seg\" style=\"width: 27%; background: #c084fc;\"></div><div class=\"ds-goal-seg\" style=\"width: 15%; background: #f59e0b;\"></div></div><div class=\"ds-goal-legend\"><span class=\"ds-goal-stat\"><span class=\"ds-dot\" style=\"background:#22c55e\"></span>Systems Engineering <strong>42m (58%)</strong></span><span class=\"ds-goal-stat\"><span class=\"ds-dot\" style=\"background:#c084fc\"></span>Restorative Fun <strong>20m (27%)</strong></span></div></div>",
+      "css": ".ds-goal-dist-card { padding: 8px 10px; background: var(--dt-surface-panel, #161616); border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); border-radius: var(--dt-radius-md, 8px); font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); } .ds-goal-bar { display: flex; width: 100%; height: 6px; border-radius: var(--dt-radius-full, 9999px); overflow: hidden; background: rgba(255, 255, 255, 0.06); cursor: pointer; } .ds-goal-seg { height: 100%; transition: filter 0.15s ease, opacity 0.15s ease; } .ds-goal-bar:hover .ds-goal-seg { opacity: 0.75; } .ds-goal-bar:hover .ds-goal-seg:hover { opacity: 1; filter: brightness(1.2); } .ds-goal-legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; } .ds-goal-stat { display: inline-flex; align-items: center; gap: 4px; font-size: 0.6875rem; color: var(--dt-text-secondary, #aaaaaa); } .ds-goal-stat strong { color: var(--dt-text-primary, #f1f1f1); font-family: var(--dt-font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; } .ds-dot { width: 6px; height: 6px; border-radius: 50%; }"
+    },
+    {
+      "name": "Video Queue Card & Score Drawer",
+      "kind": "card",
+      "refersTo": "queue-card",
+      "description": "Ranked Side Panel video card with 16:9 thumbnail, tabular timecode, lane badge, and expandable score drawer.",
+      "html": "<div class=\"ds-queue-card\"><div class=\"ds-queue-main\"><div class=\"ds-thumb-wrap\"><span class=\"ds-pos\">#1</span><span class=\"ds-dur\">18:42</span></div><div class=\"ds-info\"><a class=\"ds-title\" href=\"#\">Designing Lock-Free Ring Buffers in Modern Rust</a><div class=\"ds-meta\"><span>Jon Gjengset</span><span class=\"ds-sep\">·</span><span class=\"ds-mono\">3w ago</span><span class=\"ds-sep\">·</span><span class=\"ds-mono\">48K views</span></div><div class=\"ds-badges\"><span class=\"ds-lane-useful\">Systems (94%)</span><span class=\"ds-theme\">Concurrency</span><span class=\"ds-manual\">* Manual</span></div></div></div><div class=\"ds-drawer-summary\"><span>Scores &amp; Override</span><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg></div></div>",
+      "css": ".ds-queue-card { background: #181818; border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); border-radius: var(--dt-radius-md, 8px); overflow: hidden; font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); transition: border-color 0.15s ease, background-color 0.15s ease; max-width: 380px; } .ds-queue-card:hover { background: #202020; border-color: var(--dt-border-hover, #3f3f3f); } .ds-queue-main { display: flex; gap: 10px; padding: 8px 10px; align-items: flex-start; } .ds-thumb-wrap { position: relative; width: 96px; min-width: 96px; height: 54px; border-radius: var(--dt-radius-sm, 4px); background: #0a0a0a; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.06); } .ds-pos { position: absolute; top: 2px; left: 2px; background: rgba(15, 15, 15, 0.92); color: var(--dt-text-primary, #f1f1f1); font-family: var(--dt-font-mono, ui-monospace, monospace); font-size: 0.625rem; font-weight: 700; padding: 1px 4px; border-radius: var(--dt-radius-xs, 2px); font-variant-numeric: tabular-nums; } .ds-dur { position: absolute; bottom: 2px; right: 2px; background: rgba(0, 0, 0, 0.88); color: #ffffff; font-family: var(--dt-font-mono, ui-monospace, monospace); font-size: 0.625rem; font-weight: 500; padding: 1px 4px; border-radius: var(--dt-radius-xs, 2px); font-variant-numeric: tabular-nums; } .ds-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .ds-title { font-size: 0.8125rem; font-weight: 500; line-height: 1.34; color: var(--dt-text-primary, #f1f1f1); text-decoration: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .ds-title:hover { color: #ffffff; text-decoration: underline; } .ds-meta { display: flex; align-items: center; gap: 5px; font-size: 0.6875rem; color: var(--dt-text-secondary, #aaaaaa); } .ds-sep { color: var(--dt-text-tertiary, #717171); font-size: 0.625rem; } .ds-mono { font-family: var(--dt-font-mono, ui-monospace, monospace); font-size: 0.65625rem; font-variant-numeric: tabular-nums; } .ds-badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; } .ds-lane-useful { background: var(--dt-goal-useful-subtle, rgba(34, 197, 94, 0.15)); color: var(--dt-goal-useful, #22c55e); border: 1px solid var(--dt-goal-useful-border, rgba(34, 197, 94, 0.3)); font-size: 0.625rem; font-weight: 600; padding: 1px 5px; border-radius: var(--dt-radius-full, 9999px); } .ds-theme { background: rgba(255, 255, 255, 0.08); color: var(--dt-text-secondary, #aaaaaa); font-size: 0.625rem; font-weight: 500; padding: 1px 5px; border-radius: var(--dt-radius-sm, 4px); } .ds-manual { background: var(--dt-status-warn-subtle, rgba(245, 158, 11, 0.15)); color: var(--dt-status-warn, #f59e0b); border: 1px solid var(--dt-status-warn-border, rgba(245, 158, 11, 0.3)); font-size: 0.625rem; font-weight: 600; padding: 1px 4px; border-radius: var(--dt-radius-sm, 4px); } .ds-drawer-summary { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; border-top: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); background: rgba(15, 15, 15, 0.6); font-size: 0.6875rem; color: var(--dt-text-secondary, #aaaaaa); cursor: pointer; transition: background 0.12s ease, color 0.12s ease; } .ds-drawer-summary:hover { color: var(--dt-text-primary, #f1f1f1); background: rgba(255, 255, 255, 0.03); }"
+    },
+    {
+      "name": "Goal Copilot Diff Proposal Card",
+      "kind": "card",
+      "description": "Inset confirmation card rendered inside Goal Copilot assistant replies when proposing goal or weight changes.",
+      "html": "<div class=\"ds-diff-card\"><div class=\"ds-diff-header\">Proposed Goal Changes</div><div class=\"ds-diff-item\"><strong class=\"ds-diff-add\">+ [NEW]</strong> Distributed Systems (40%)</div><div class=\"ds-diff-item\"><strong class=\"ds-diff-mod\">~</strong> AI Engineering (70% &rarr; 60%)</div><div><span class=\"ds-diff-badge\">(i) Weight rebalance only — no re-scoring needed</span></div><div class=\"ds-diff-actions\"><button type=\"button\" class=\"ds-diff-apply\">Apply Changes</button><button type=\"button\" class=\"ds-diff-discard\">Discard</button></div></div>",
+      "css": ".ds-diff-card { padding: 10px 12px; background: var(--dt-surface-inset, #0a0a0a); border: 1px solid var(--dt-border-default, #2e2e2e); border-radius: var(--dt-radius-md, 8px); font-family: var(--dt-font-sans, Roboto, system-ui, sans-serif); font-size: 0.78125rem; color: var(--dt-text-primary, #f1f1f1); max-width: 420px; } .ds-diff-header { font-weight: 600; margin-bottom: 6px; } .ds-diff-item { padding: 3px 0; border-bottom: 1px dashed var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); color: var(--dt-text-secondary, #aaaaaa); } .ds-diff-add { color: var(--dt-goal-useful, #22c55e); } .ds-diff-mod { color: var(--dt-accent-red, #cc0000); } .ds-diff-badge { display: inline-block; margin-top: 6px; padding: 2px 6px; border-radius: var(--dt-radius-xs, 2px); font-size: 0.71875rem; color: var(--dt-goal-useful, #22c55e); background: var(--dt-goal-useful-subtle, rgba(34, 197, 94, 0.15)); border: 1px solid var(--dt-goal-useful-border, rgba(34, 197, 94, 0.3)); } .ds-diff-actions { display: flex; gap: 8px; margin-top: 8px; } .ds-diff-apply { background: var(--dt-accent-red, #cc0000); color: #ffffff; border: none; padding: 5px 11px; border-radius: var(--dt-radius-sm, 4px); font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background 0.12s ease; } .ds-diff-apply:hover { background: var(--dt-accent-red-hover, #e50914); } .ds-diff-discard { background: #272727; color: var(--dt-text-primary, #f1f1f1); border: 1px solid var(--dt-border-subtle, rgba(255, 255, 255, 0.08)); padding: 5px 11px; border-radius: var(--dt-radius-sm, 4px); font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background 0.12s ease; } .ds-diff-discard:hover { background: #383838; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Intentional Listening Room",
+    "overview": "DeltaTube is a focused Chrome Extension companion for YouTube Watch Later (`playlist?list=WL`). The **Zen Curator** design system harmonizes optically with YouTube's native dark theme while deliberately rejecting the algorithmic noise, promotional banners, and attention traps of the main feed. Sitting beside YouTube like an audio engineer's cue monitor, it prioritizes agency, transparent scoring, and non-destructive preview before any DOM mutation occurs.\n\nAcross both first-class surfaces—the compact **Chrome Side Panel** (`360px–420px`) and the full-width **Options Command Center** (`max-width: 1060px`)—the interface relies on neutral carbon grounds, crisp hairlines, tabular monospaced figures, and semantic lane badges. Complexity is tucked into progressive-disclosure drawers and structured diff cards so the default scan path stays calm and decisive.",
+    "keyCharacteristics": [
+      "Zero-Cast Carbon Neutrality: Pure achromatic dark surfaces match YouTube Dark side-by-side without blue, slate, or purple tinting.",
+      "Restrained Crimson Authority: Primary crimson is reserved strictly for high-commitment actions, active progress bars, and focus rings.",
+      "Dual-Lane Semantic Clarity: Intentional learning (Sage Emerald) and restorative fun (Muted Lilac) remain visually distinct across horizon bars, lane pills, and score drawers.",
+      "Tabular Precision: Timecodes, queue positions, goal percentages, view counts, and pacing intervals always render in monospaced tabular numerals.",
+      "Progressive Disclosure: Video cards show only essential scan metadata at rest, expanding via an inline <details> drawer for per-goal score breakdowns and manual overrides."
+    ],
+    "rules": [
+      {
+        "name": "The Zero-Blue Ground Rule",
+        "body": "Neutral backgrounds and elevated cards must stay strictly achromatic (`#0a0a0a` through `#272727`); never introduce slate, navy, or purple casts into structural surfaces.",
+        "section": "colors"
+      },
+      {
+        "name": "The Crimson Scarcity Rule",
+        "body": "Primary crimson (`#cc0000`) is reserved for decisive user commitments, active progress bars, and focus rings—never for passive badges, decorative borders, or static containers.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Metric Rule",
+        "body": "Every number that can change or align vertically—durations, ranks, percentages, view counts, and batch counters—must use `--dt-font-mono` with `font-variant-numeric: tabular-nums`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Two-Line Title Ceiling Rule",
+        "body": "Video titles in the Side Panel must clamp at 2 lines (`-webkit-line-clamp: 2`) so no verbose YouTube title can break vertical scanning rhythm.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tonal Plane Rule",
+        "body": "Depth between resting containers is achieved by stepping surface lightness (`#0f0f0f` → `#161616` → `#1e1e1e`) and framing with `1px solid rgba(255, 255, 255, 0.08)`—never by adding box shadows to cards.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep all structural surfaces strictly neutral (`#0a0a0a` to `#272727`) so the Side Panel feels native beside YouTube Dark.",
+      "Do use `--dt-font-mono` with `font-variant-numeric: tabular-nums` for every duration, rank position, percentage, and counter.",
+      "Do clamp video titles to 2 lines (`-webkit-line-clamp: 2`) and channel names to a single truncated line (`max-width: 130px`) to protect Side Panel scan rhythm.",
+      "Do indicate manual score overrides with both the `.has-override` amber card border (`rgba(245, 158, 11, 0.4)`) and the `.manual-marker` (`*`) badge.",
+      "Do require explicit user confirmation before executing DOM-mutating Watch Later reordering or applying Goal Copilot diff proposals."
+    ],
+    "donts": [
+      "Don't use neon cyan, electric blue, or multi-stop gradients as primary accents or card backgrounds.",
+      "Don't place heavy drop shadows on resting cards; use tonal steps and `1px solid rgba(255, 255, 255, 0.08)` borders instead.",
+      "Don't expose raw per-goal relevance matrices on the collapsed video card face; keep detailed scores inside `.queue-drawer`.",
+      "Don't let Side Panel horizontal layouts overflow `360px` width; use `min-width: 0` and text ellipsis on flex/grid children."
+    ]
+  }
+}
+

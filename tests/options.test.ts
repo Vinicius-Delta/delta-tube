@@ -193,9 +193,18 @@ describe('8.1 - 8.3 Options page UI', () => {
     const applyBtn = container.querySelector<HTMLButtonElement>('.apply-diff-btn')!;
     applyBtn.click();
 
-    // Verify manual list updated immediately to 75% and 25%
+    // Verify manual list updated immediately to 75% and 25% and cards pulse with confirmation
     badges = Array.from(container.querySelectorAll('.pct-badge')).map((b) => b.textContent);
     expect(badges).toEqual(['75% share', '25% share']);
+    expect(container.querySelector('.goal-item')?.classList.contains('is-copilot-applied')).toBe(true);
+
+    // Live typing in a weight input updates share badges and share bar without losing focus
+    const firstWeightInput = container.querySelectorAll<HTMLInputElement>('.goal-weight-input')[0]!;
+    firstWeightInput.value = '1';
+    firstWeightInput.dispatchEvent(new Event('input'));
+    badges = Array.from(container.querySelectorAll('.pct-badge')).map((b) => b.textContent);
+    expect(badges).toEqual(['50% share', '50% share']);
+    expect(container.querySelector<HTMLElement>('[data-share-seg="g1"]')?.style.width).toBe('50%');
 
     // Verify diff card displays applied status
     expect(container.querySelector('.diff-status-applied')).not.toBeNull();
@@ -362,10 +371,11 @@ describe('8.1 - 8.3 Options page UI', () => {
     apiKeyInput.value = 'AIzaSyGoogleGeminiKey12345';
     apiKeyInput.dispatchEvent(new Event('input'));
 
-    // Verify auto-switched to gemini
+    // Verify auto-switched to gemini and displays auto-detect confirmation pill
     expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('gemini');
     expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-2.5-flash');
     expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('Google Gemini');
+    expect(container.querySelector('#provider-autodetect-pill')?.textContent).toContain('Auto-switched to Google Gemini');
 
     // Test key passes 'gemini' provider
     container.querySelector<HTMLButtonElement>('#test-api-key-btn')!.click();

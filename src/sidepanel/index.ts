@@ -41,6 +41,16 @@ export function formatDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+export function formatSessionRuntime(totalSeconds: number): string {
+  const totalMins = Math.max(0, Math.round(totalSeconds / 60));
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs > 0) {
+    return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  }
+  return `${mins}m`;
+}
+
 export function formatRelativeDate(
   timestamp: number | undefined,
   referenceDate: number = Date.now()
@@ -109,17 +119,48 @@ export async function mountSidePanel(
   let isStoppingScoring = false;
   let applyProgress: ApplyProgressEvent | null = null;
   let applySummaryMessage: string | null = null;
+  let applySummaryTone: 'is-success' | 'is-partial' | 'is-stopped' = 'is-success';
+  let rankDeltas = new Map<string, 'new' | number>();
+  let animateResequence = false;
+
+  const snapshotQueuePositions = (): Map<string, number> => {
+    const map = new Map<string, number>();
+    for (const item of state.preview?.queue ?? []) {
+      map.set(item.video.id, item.position);
+    }
+    return map;
+  };
+
+  const computeRankDeltas = (prevPositions: Map<string, number>) => {
+    rankDeltas = new Map<string, 'new' | number>();
+    if (prevPositions.size === 0) return;
+    for (const item of state.preview?.queue ?? []) {
+      const prev = prevPositions.get(item.video.id);
+      if (prev === undefined) {
+        rankDeltas.set(item.video.id, 'new');
+      } else if (prev !== item.position) {
+        rankDeltas.set(item.video.id, prev - item.position);
+      }
+    }
+    animateResequence = rankDeltas.size > 0;
+  };
 
   const render = () => {
     const goalNameMap = new Map<string, string>();
-    for (const g of state.settings.goals) {
+    const goalColorMap = new Map<string, string>();
+    state.settings.goals.forEach((g, idx) => {
       goalNameMap.set(g.id, g.name);
-    }
+      goalColorMap.set(g.id, GOAL_ACCENTS[idx % GOAL_ACCENTS.length]);
+    });
 
     const totalVideos = state.videos.length;
     const scoringActive = isScoringLocal || Boolean(state.isScoring);
     const totalGoalMinutes = state.settings.goals.reduce(
       (acc, g) => acc + (state.preview?.goalMinutesTotal[g.id] ?? 0),
+      0
+    );
+    const totalQueueSeconds = (state.preview?.queue ?? []).reduce(
+      (acc, q) => acc + (q.video.durationSeconds || 0),
       0
     );
 
@@ -149,7 +190,7 @@ export async function mountSidePanel(
         ${state.noGoalsConfigured
         ? `<div class="alert alert-warn" id="no-goals-prompt">
                 No goals configured. Please add at least one goal in Options to score and build a queue.
-                <div style="margin-top: 6px;"><button type="button" id="prompt-options-btn">Configure Goals</button></div>
+                <div class="alert-action-row"><button type="button" id="prompt-options-btn">Configure Goals</button></div>
               </div>`
         : ''
       }
@@ -157,7 +198,7 @@ export async function mountSidePanel(
         ${state.missingApiKey
         ? `<div class="alert alert-warn" id="missing-key-prompt">
                 ${state.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} API key not configured. Add your key in Options before scoring.
-                <div style="margin-top: 6px;"><button type="button" class="secondary open-options-action-btn">Configure API Key</button></div>
+                <div class="alert-action-row"><button type="button" class="secondary open-options-action-btn">Configure API Key</button></div>
               </div>`
         : ''
       }
@@ -166,10 +207,10 @@ export async function mountSidePanel(
         ? `<div class="alert alert-warn" id="rate-limit-banner">
                 <div><strong>Rate limit reached:</strong> Scoring stopped with <strong>${state.pendingCount}</strong> videos remaining unscored. Partial scores have been saved.</div>
                 ${state.lastError
-          ? `<div style="margin-top: 4px; font-size: 0.76rem; opacity: 0.9;">${escapeHtml(state.lastError)}</div>`
+          ? `<div class="alert-detail-line">${escapeHtml(state.lastError)}</div>`
           : ''
         }
-                <div style="margin-top: 6px;">
+                <div class="alert-action-row">
                   <button type="button" id="resume-scoring-btn">Resume Scoring (${state.pendingCount} left)</button>
                 </div>
               </div>`
@@ -181,7 +222,7 @@ export async function mountSidePanel(
         : ''
       }
 
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <div class="status-actions-row">
           <button type="button" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
             ${isReadingList ? 'Reading Watch Later...' : 'Read Watch Later List'}
           </button>
@@ -202,9 +243,10 @@ export async function mountSidePanel(
       }
         </div>
         ${scoringActive
-        ? `<div style="margin-top: 8px;" id="scoring-progress-box">
-                <div style="font-size: 0.78rem; color: var(--accent);">
-                  Scoring batches via ${state.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} (${escapeHtml(state.settings.primaryModel)})... ${state.scoredCount} scored, ${state.pendingCount} remaining
+        ? `<div class="scoring-progress-wrap" id="scoring-progress-box">
+                <div class="cue-status-line">
+                  <span class="cue-dot" aria-hidden="true"></span>
+                  <span>Scoring batches via ${state.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} (${escapeHtml(state.settings.primaryModel)})... <strong>${state.scoredCount}</strong> scored, <strong>${state.pendingCount}</strong> remaining</span>
                 </div>
                 <div class="progress-bar-outer">
                   <div class="progress-bar-inner" style="width: ${totalVideos > 0
@@ -217,7 +259,7 @@ export async function mountSidePanel(
       }
 
         ${state.unscoredVideos.length > 0
-        ? `<div style="margin-top: 8px; font-size: 0.78rem; color: var(--muted);" id="unscored-list">
+        ? `<div class="unscored-list-box" id="unscored-list">
                 <strong>Unscorable videos (${state.unscoredVideos.length}):</strong>
                 ${state.unscoredVideos.map((v) => escapeHtml(v.title)).join(', ')}
               </div>`
@@ -231,6 +273,15 @@ export async function mountSidePanel(
         <div class="card" id="preview-card">
           <div class="preview-header">
             <h2 class="preview-title">Planned Queue Preview <span class="preview-count">(${state.preview.queue.length}/${state.settings.k})</span></h2>
+            ${state.preview.queue.length > 0
+          ? `<span class="preview-runtime-pill" title="Total curated session watch time">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <strong>${formatSessionRuntime(totalQueueSeconds)}</strong> session
+              </span>`
+          : ''}
           </div>
 
           <div class="preview-toolbar">
@@ -263,7 +314,7 @@ export async function mountSidePanel(
           <!-- Per-goal minute totals -->
           <div class="goal-distribution-card" id="goal-distribution-wrap">
             <div class="goal-alloc-bar-wrap">
-              <div class="goal-alloc-bar" role="progressbar" aria-label="Goal Time Distribution">
+              <div class="goal-alloc-bar" role="group" aria-label="Goal Time Distribution">
                 ${totalGoalMinutes > 0
           ? state.settings.goals
             .map((g, idx) => {
@@ -273,6 +324,9 @@ export async function mountSidePanel(
               const color = GOAL_ACCENTS[idx % GOAL_ACCENTS.length];
               return `<div
                     class="goal-alloc-seg"
+                    tabindex="0"
+                    role="button"
+                    aria-label="${escapeAttr(g.name)}: ${Math.round(mins)} min (${Math.round(pct)}%)"
                     data-goal-id="${g.id}"
                     data-goal-name="${escapeAttr(g.name)}"
                     data-goal-mins="${Math.round(mins)}"
@@ -306,10 +360,13 @@ export async function mountSidePanel(
           </div>
 
           <!-- 9.4 Explicit Apply Controls -->
-          <div style="margin: 10px 0;" id="apply-controls">
+          <div class="apply-controls-wrap" id="apply-controls">
             ${isApplying
           ? `<div class="apply-progress-panel" id="apply-progress-panel">
-                    <div>Applying queue to Watch Later... <strong>${applyProgress?.completedMoves ?? 0} / ${applyProgress?.totalMoves ?? state.preview.queue.length}</strong> moves</div>
+                    <div class="cue-status-line">
+                      <span class="cue-dot" aria-hidden="true"></span>
+                      <span>Applying queue to Watch Later... <strong>${applyProgress?.completedMoves ?? 0} / ${applyProgress?.totalMoves ?? state.preview.queue.length}</strong> moves</span>
+                    </div>
                     <div class="progress-bar-outer">
                       <div class="progress-bar-inner" style="width: ${applyProgress && applyProgress.totalMoves > 0
             ? Math.round(
@@ -325,7 +382,7 @@ export async function mountSidePanel(
           : confirmingApply
             ? `<div class="alert alert-warn" id="apply-confirm-box">
                       <div>Move these <strong>${state.preview.queue.length}</strong> videos to the top of your YouTube Watch Later playlist?</div>
-                      <div style="margin-top: 6px; display: flex; gap: 8px;">
+                      <div class="alert-action-row">
                         <button type="button" id="confirm-apply-btn">Confirm Apply</button>
                         <button type="button" class="secondary" id="abort-apply-btn">Cancel</button>
                       </div>
@@ -334,7 +391,15 @@ export async function mountSidePanel(
             }>Apply Queue to Watch Later (${state.preview.queue.length})</button>`
         }
             ${applySummaryMessage
-          ? `<div style="margin-top: 6px; font-size: 0.8rem; color: var(--useful);" id="apply-summary">${escapeHtml(applySummaryMessage)}</div>`
+          ? `<div class="apply-summary-banner ${applySummaryTone}" id="apply-summary">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  ${applySummaryTone === 'is-success'
+            ? '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
+            : '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>'
+          }
+                </svg>
+                <span>${escapeHtml(applySummaryMessage)}</span>
+              </div>`
           : ''
         }
           </div>
@@ -342,7 +407,7 @@ export async function mountSidePanel(
           <!-- Responsive Queue Card List -->
           <div id="preview-table" class="queue-card-list" role="list">
             ${state.preview.queue
-          .map((item) => {
+          .map((item, idx) => {
             const vid = item.video;
             const eff = item.score;
             const ov = state.overrides[vid.id];
@@ -362,9 +427,30 @@ export async function mountSidePanel(
             const isEditing = editingVideoId === vid.id;
             const pubStr = formatRelativeDate(vid.publishedAt);
             const viewsStr = formatViewCount(vid.viewCount);
+            const cardGoalColor =
+              item.lane === 'useful' && item.goalId
+                ? goalColorMap.get(item.goalId) ?? '#22c55e'
+                : '#c084fc';
+            const delta = rankDeltas.get(vid.id);
+            const staggerMs = Math.min(idx * 22, 160);
+            let deltaBadgeHtml = '';
+            if (delta === 'new') {
+              deltaBadgeHtml = `<span class="rank-shift-badge rank-shift-new" title="Newly entered top queue">NEW</span>`;
+            } else if (typeof delta === 'number' && delta > 0) {
+              deltaBadgeHtml = `<span class="rank-shift-badge rank-shift-up" title="Moved up ${delta} positions">↑${delta}</span>`;
+            } else if (typeof delta === 'number' && delta < 0) {
+              deltaBadgeHtml = `<span class="rank-shift-badge rank-shift-down" title="Moved down ${Math.abs(delta)} positions">↓${Math.abs(delta)}</span>`;
+            }
 
             return `
-                  <div class="queue-card${hasOverride ? ' has-override' : ''}" data-video-id="${vid.id}" role="listitem">
+                  <div
+                    class="queue-card${hasOverride ? ' has-override' : ''}${animateResequence && delta !== undefined ? ' is-resequenced' : ''}"
+                    data-video-id="${vid.id}"
+                    data-goal-id="${escapeAttr(item.goalId ?? '')}"
+                    data-lane="${item.lane}"
+                    style="--card-goal-color: ${cardGoalColor}; --stagger-delay: ${staggerMs}ms;"
+                    role="listitem"
+                  >
                     <div class="queue-card-main">
                       <div class="queue-card-thumb-wrap">
                         <span class="queue-card-pos" title="Queue Position">#${item.position}</span>
@@ -396,6 +482,7 @@ export async function mountSidePanel(
                         <div class="queue-card-badges-row">
                           <span class="lane-badge ${item.lane === 'useful' ? 'lane-useful' : 'lane-fun'}">${escapeHtml(laneLabel)}</span>
                           <span class="theme-pill" title="Theme">${escapeHtml(eff.theme)}</span>
+                          ${deltaBadgeHtml}
                           ${themeOverridden ? `<span class="manual-marker" title="Manually overridden">theme*</span>` : ''}
                           ${hasOverride ? `<span class="manual-marker" title="Score override active">overridden</span>` : ''}
                         </div>
@@ -477,16 +564,16 @@ export async function mountSidePanel(
         ? `
         <div class="card" id="cleanup-card">
           <h2>Low-Relevance Candidates (${state.preview.cleanup.length})</h2>
-          <p style="color: var(--muted); font-size: 0.78rem; margin-top: 0;">
+          <p class="cleanup-description">
             Low-relevance candidates with low alignment across all goals and fun (suggested for cleanup):
           </p>
-          <ul id="cleanup-list" style="margin: 0; padding-left: 18px;">
+          <ul id="cleanup-list">
             ${state.preview.cleanup
           .map(
             (v) => `
               <li>
                 <a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}&list=WL" target="_blank" rel="noreferrer">${escapeHtml(v.title)}</a>
-                <span style="color: var(--muted);">(${escapeHtml(v.channel)} · ${formatDuration(v.durationSeconds)})</span>
+                <span class="cleanup-meta">(${escapeHtml(v.channel)} · ${formatDuration(v.durationSeconds)})</span>
               </li>
             `
           )
@@ -559,23 +646,23 @@ export async function mountSidePanel(
     );
 
     return `
-      <details style="margin-top: 10px;" id="other-scored-details"${isEditorOpenInOther ? ' open' : ''}>
-        <summary style="cursor: pointer; color: var(--muted); font-size: 0.8rem;">
+      <details id="other-scored-details"${isEditorOpenInOther ? ' open' : ''}>
+        <summary>
           Other Scored Videos Outside Target Queue (${otherScored.length})
         </summary>
-        <div style="margin-top: 6px;">
+        <div class="other-scored-list">
           ${otherScored
         .map((v) => {
           const eff = st.effectiveScores[v.id];
           const ov = st.overrides[v.id];
           return `
-                <div style="border-bottom: 1px solid var(--border); padding: 4px 0; display: flex; justify-content: space-between; align-items: center;" data-other-video-id="${v.id}">
-                  <div>
+                <div class="other-scored-row" data-other-video-id="${v.id}">
+                  <div class="other-scored-info">
                     <strong>${escapeHtml(v.title)}</strong>
-                    <span style="color: var(--muted); font-size: 0.75rem;">(${escapeHtml(eff.theme)} · Fun:${eff.fun})</span>
+                    <span class="other-scored-meta">(${escapeHtml(eff.theme)} · Fun:${eff.fun})</span>
                     ${ov ? `<span class="manual-marker">overridden</span>` : ''}
                   </div>
-                  <div style="display: flex; gap: 4px;">
+                  <div class="other-scored-actions">
                     <button type="button" class="secondary edit-override-btn" data-video-id="${v.id}">Edit</button>
                     ${ov
               ? `<button type="button" class="secondary revert-override-btn" data-video-id="${v.id}">Revert</button>`
@@ -660,7 +747,9 @@ export async function mountSidePanel(
       .querySelector<HTMLSelectElement>('#preview-mode-select')
       ?.addEventListener('change', async (e) => {
         const select = e.currentTarget as HTMLSelectElement;
+        const prevPos = snapshotQueuePositions();
         state = await deps.changeMode(select.value as MoodMode);
+        computeRankDeltas(prevPos);
         render();
       });
 
@@ -669,11 +758,13 @@ export async function mountSidePanel(
       ?.addEventListener('change', async (e) => {
         const select = e.currentTarget as HTMLSelectElement;
         const priority = select.value as QueuePriority;
+        const prevPos = snapshotQueuePositions();
         if (deps.changePriority) {
           state = await deps.changePriority(priority);
         } else {
           state = await deps.changeMode(state.settings.mode);
         }
+        computeRankDeltas(prevPos);
         render();
       });
 
@@ -681,6 +772,7 @@ export async function mountSidePanel(
       .querySelectorAll<HTMLButtonElement>('.edit-override-btn')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
+          animateResequence = false;
           editingVideoId = btn.dataset.videoId ?? null;
           render();
         });
@@ -690,6 +782,7 @@ export async function mountSidePanel(
       .querySelectorAll<HTMLButtonElement>('.close-editor-btn')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
+          animateResequence = false;
           editingVideoId = null;
           render();
         });
@@ -737,8 +830,10 @@ export async function mountSidePanel(
             override.relevance = relOverrides;
           }
 
+          const prevPos = snapshotQueuePositions();
           editingVideoId = null;
           state = await deps.saveOverride(videoId, override);
+          computeRankDeltas(prevPos);
           render();
         });
       });
@@ -748,8 +843,10 @@ export async function mountSidePanel(
       .forEach((btn) => {
         btn.addEventListener('click', async () => {
           const videoId = btn.dataset.videoId!;
+          const prevPos = snapshotQueuePositions();
           editingVideoId = null;
           state = await deps.clearOverride(videoId);
+          computeRankDeltas(prevPos);
           render();
         });
       });
@@ -757,6 +854,7 @@ export async function mountSidePanel(
     container
       .querySelector('#start-apply-btn')
       ?.addEventListener('click', () => {
+        animateResequence = false;
         confirmingApply = true;
         applySummaryMessage = null;
         render();
@@ -765,6 +863,7 @@ export async function mountSidePanel(
     container
       .querySelector('#abort-apply-btn')
       ?.addEventListener('click', () => {
+        animateResequence = false;
         confirmingApply = false;
         render();
       });
@@ -772,6 +871,7 @@ export async function mountSidePanel(
     container
       .querySelector('#confirm-apply-btn')
       ?.addEventListener('click', async () => {
+        animateResequence = false;
         confirmingApply = false;
         isApplying = true;
         applyProgress = {
@@ -786,16 +886,28 @@ export async function mountSidePanel(
         state = res.state;
         if (res.applyResult) {
           applySummaryMessage = formatApplySummary(res.applyResult);
+          const r = res.applyResult;
+          const skipped = r.skippedVideoIds?.length ?? 0;
+          const failed = r.failedVideoIds?.length ?? 0;
+          if (r.cancelled || r.error) {
+            applySummaryTone = 'is-stopped';
+          } else if (skipped > 0 || failed > 0) {
+            applySummaryTone = 'is-partial';
+          } else {
+            applySummaryTone = 'is-success';
+          }
         }
         render();
       });
 
     const allocBarWrap = container.querySelector('.goal-alloc-bar-wrap');
     const allocTooltip = container.querySelector<HTMLElement>('#goal-alloc-tooltip');
+    const queueListEl = container.querySelector<HTMLElement>('#preview-table');
     if (allocBarWrap && allocTooltip) {
       const segs = allocBarWrap.querySelectorAll<HTMLElement>('.goal-alloc-seg');
       segs.forEach((seg) => {
-        seg.addEventListener('mouseenter', () => {
+        const showGoalHighlight = () => {
+          const goalId = seg.getAttribute('data-goal-id');
           const name = seg.getAttribute('data-goal-name');
           const mins = seg.getAttribute('data-goal-mins');
           const pct = seg.getAttribute('data-goal-pct');
@@ -812,10 +924,49 @@ export async function mountSidePanel(
             allocTooltip.style.left = `${Math.round(segCenter)}px`;
           }
           allocTooltip.classList.add('visible');
-        });
 
-        seg.addEventListener('mouseleave', () => {
+          if (queueListEl && goalId) {
+            queueListEl.classList.add('is-highlighting-goal');
+            queueListEl.querySelectorAll<HTMLElement>('.queue-card').forEach((card) => {
+              card.classList.toggle('is-goal-match', card.getAttribute('data-goal-id') === goalId);
+            });
+          }
+        };
+
+        const hideGoalHighlight = () => {
           allocTooltip.classList.remove('visible');
+          if (queueListEl) {
+            queueListEl.classList.remove('is-highlighting-goal');
+            queueListEl.querySelectorAll<HTMLElement>('.queue-card.is-goal-match').forEach((card) => {
+              card.classList.remove('is-goal-match');
+            });
+          }
+        };
+
+        const spotlightFirstMatch = () => {
+          const goalId = seg.getAttribute('data-goal-id');
+          if (!queueListEl || !goalId) return;
+          const firstMatch = queueListEl.querySelector<HTMLElement>(
+            `.queue-card[data-goal-id="${goalId}"]`
+          );
+          if (firstMatch) {
+            firstMatch.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+            firstMatch.classList.remove('is-spotlighted');
+            void firstMatch.offsetWidth;
+            firstMatch.classList.add('is-spotlighted');
+          }
+        };
+
+        seg.addEventListener('mouseenter', showGoalHighlight);
+        seg.addEventListener('focus', showGoalHighlight);
+        seg.addEventListener('mouseleave', hideGoalHighlight);
+        seg.addEventListener('blur', hideGoalHighlight);
+        seg.addEventListener('click', spotlightFirstMatch);
+        seg.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            spotlightFirstMatch();
+          }
         });
       });
     }

@@ -52,11 +52,13 @@ export interface ChatMessage {
   status?: 'pending' | 'applied' | 'discarded';
 }
 
+const GOAL_ACCENTS = ['#22c55e', '#c084fc', '#f59e0b', '#38bdf8', '#f43f5e', '#14b8a6', '#a855f7'];
+
 export function createDefaultGoal(existingGoals: Goal[]): Goal {
   const equalWeight =
     existingGoals.length > 0
       ? existingGoals.reduce((sum, g) => sum + (g.weight > 0 ? g.weight : 1), 0) /
-        existingGoals.length
+      existingGoals.length
       : 1;
   return {
     id: `goal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -81,6 +83,8 @@ export async function mountOptionsPage(
   let keyTestMessage = '';
   let keyTestError = false;
   let draftApiKey = '';
+  let autoDetectedProviderNote = '';
+  let justAppliedFromCopilot = false;
 
   const initialWeightNormalized = normalizeGoalWeights(draftSettings.goals);
   const initialPctMap = new Map<string, number>();
@@ -92,11 +96,11 @@ export async function mountOptionsPage(
     draftSettings.goals.length === 0
       ? "Hi! You don't have any goals configured yet. Tell me what topics, hobbies, or skills you want to prioritize in your Watch Later queue!"
       : `Hi! You currently have ${draftSettings.goals.length} active goal(s): ${draftSettings.goals
-          .map((g) => {
-            const pct = initialPctMap.get(g.id) ?? 0;
-            return `${g.name} (${pct}%)`;
-          })
-          .join(', ')}. What would you like to adjust or add today?`;
+        .map((g) => {
+          const pct = initialPctMap.get(g.id) ?? 0;
+          return `${g.name} (${pct}%)`;
+        })
+        .join(', ')}. What would you like to adjust or add today?`;
 
   let chatMessages: ChatMessage[] = [
     {
@@ -119,10 +123,10 @@ export async function mountOptionsPage(
       const itemsHtml = d.items
         .map((item) => {
           if (item.type === 'added') {
-            return `<div class="diff-proposal-item"><strong style="color: var(--success);">+ [NEW]</strong> ${escapeHtml(item.name)} (${item.newPercentage ?? 0}%)</div>`;
+            return `<div class="diff-proposal-item"><strong class="diff-item-added">+ [NEW]</strong> ${escapeHtml(item.name)} (${item.newPercentage ?? 0}%)</div>`;
           }
           if (item.type === 'removed') {
-            return `<div class="diff-proposal-item"><strong style="color: var(--danger);">- [REMOVED]</strong> ${escapeHtml(item.name)}</div>`;
+            return `<div class="diff-proposal-item"><strong class="diff-item-removed">- [REMOVED]</strong> ${escapeHtml(item.name)}</div>`;
           }
           if (item.type === 'modified') {
             const pctChange =
@@ -130,9 +134,9 @@ export async function mountOptionsPage(
                 ? `${item.oldPercentage}% &rarr; ${item.newPercentage}%`
                 : `${item.newWeight}`;
             const descNote = item.descriptionChanged
-              ? `<div style="color: var(--muted); font-size: 0.75rem;">Description updated</div>`
+              ? `<div class="diff-item-desc-note">Description updated</div>`
               : '';
-            return `<div class="diff-proposal-item"><strong style="color: var(--accent);">~</strong> ${escapeHtml(item.name)} (${pctChange})${descNote}</div>`;
+            return `<div class="diff-proposal-item"><strong class="diff-item-modified">~</strong> ${escapeHtml(item.name)} (${pctChange})${descNote}</div>`;
           }
           return '';
         })
@@ -141,9 +145,9 @@ export async function mountOptionsPage(
 
       let actionControls = '';
       if (msg.status === 'applied') {
-        actionControls = `<div class="diff-actions"><span class="diff-status-applied" style="color: var(--success); font-weight: 600;">✓ Changes Applied to Active Goals</span></div>`;
+        actionControls = `<div class="diff-actions"><span class="diff-status-applied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>Changes Applied to Active Goals</span></div>`;
       } else if (msg.status === 'discarded') {
-        actionControls = `<div class="diff-actions"><span class="diff-status-discarded" style="color: var(--muted); font-style: italic;">Changes Discarded</span></div>`;
+        actionControls = `<div class="diff-actions"><span class="diff-status-discarded">Changes Discarded</span></div>`;
       } else {
         actionControls = `
           <div class="diff-actions">
@@ -184,15 +188,15 @@ export async function mountOptionsPage(
     const keyPlaceholder = state.hasApiKey
       ? 'Enter a new key to replace saved key'
       : draftSettings.provider === 'gemini'
-      ? 'AIzaSy...'
-      : 'sk-or-v1-...';
+        ? 'AIzaSy...'
+        : 'sk-or-v1-...';
 
     container.innerHTML = `
       <h1>DeltaTube Prioritizer — Options</h1>
 
       <section id="goals-section">
         <h2>1. Goals & Weights</h2>
-        <p style="color: var(--muted); font-size: 0.88rem; margin-top: 0;">
+        <p class="section-description">
           Configure your learning and watch priorities using the Goal Copilot chat or fine-tune cards directly in the dual view.
         </p>
 
@@ -200,67 +204,110 @@ export async function mountOptionsPage(
           <!-- Left Column: Goal Copilot -->
           <div class="copilot-panel" id="copilot-panel">
             <div class="copilot-header">
-              <span>💬 Goal Copilot</span>
-              <span style="font-size: 0.78rem; font-weight: normal; color: var(--muted);">Conversational Advisor</span>
+              <span class="copilot-header-title">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span>Goal Copilot</span>
+              </span>
+              <span class="copilot-subtitle">Conversational Advisor</span>
             </div>
 
-            ${
-              !state.hasApiKey
-                ? `
-              <div style="padding: 12px 12px 0 12px;">
+            ${!state.hasApiKey
+        ? `
+              <div class="copilot-warning-wrap">
                 <div class="copilot-warning-banner" id="copilot-no-key-warning">
                   <strong>${providerLabel} Key Needed:</strong> Enter and test your API key in Section 2 to chat with Goal Copilot. You can still configure goals manually on the right.
                 </div>
               </div>
             `
-                : ''
-            }
+        : ''
+      }
 
             <div class="copilot-messages" id="copilot-messages-container">
               ${chatMessages.map(renderChatMessage).join('')}
-              ${
-                copilotLoading
-                  ? `<div class="copilot-msg assistant" id="copilot-loading-msg"><p><em>Thinking and preparing goal recommendations...</em></p></div>`
-                  : ''
-              }
+              ${copilotLoading
+        ? `<div class="copilot-msg assistant" id="copilot-loading-msg"><p><em>Thinking and preparing goal recommendations...</em></p></div>`
+        : ''
+      }
             </div>
 
             <div class="copilot-chips" id="copilot-quick-chips">
-              <button type="button" class="copilot-chip" data-prompt="Rebalance weights equally">⚖️ Equal weights</button>
-              <button type="button" class="copilot-chip" data-prompt="Focus 70% on technical learning and 30% on leisure">💻 70% tech / 30% leisure</button>
-              <button type="button" class="copilot-chip" data-prompt="Add a new goal for fitness and physical training">🏋️ Add fitness goal</button>
+              <button type="button" class="copilot-chip" data-prompt="Rebalance weights equally">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="3" x2="12" y2="21"></line>
+                  <path d="M3 7h18"></path>
+                  <path d="M5 7l-2 7h6l-2-7"></path>
+                  <path d="M19 7l-2 7h6l-2-7"></path>
+                </svg>
+                <span>Equal weights</span>
+              </button>
+              <button type="button" class="copilot-chip" data-prompt="Focus 70% on technical learning and 30% on leisure">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                <span>70% tech / 30% leisure</span>
+              </button>
+              <button type="button" class="copilot-chip" data-prompt="Add a new goal for fitness and physical training">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+                <span>Add fitness goal</span>
+              </button>
             </div>
 
             <form class="copilot-input-bar" id="copilot-form">
-              <input type="text" id="copilot-user-input" value="${escapeAttr(copilotInputText)}" placeholder="${
-                state.hasApiKey
-                  ? 'Describe goals, adjust split, or ask for advice...'
-                  : 'Configure API key below to chat...'
-              }" ${copilotLoading || !state.hasApiKey ? 'disabled' : ''} />
+              <input type="text" id="copilot-user-input" value="${escapeAttr(copilotInputText)}" placeholder="${state.hasApiKey
+        ? 'Describe goals, adjust split, or ask for advice...'
+        : 'Configure API key below to chat...'
+      }" ${copilotLoading || !state.hasApiKey ? 'disabled' : ''} />
               <button type="submit" id="copilot-send-btn" ${copilotLoading || !state.hasApiKey ? 'disabled' : ''}>Send</button>
             </form>
           </div>
 
           <!-- Right Column: Active Goals List -->
           <div id="manual-goals-container">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <h3 style="margin: 0; font-size: 1rem;">Active Goals (${draftSettings.goals.length})</h3>
-              <button type="button" id="add-goal-btn" class="secondary" style="font-size: 0.8rem; padding: 4px 10px;">+ Add Goal</button>
+            <div class="active-goals-header">
+              <h3>Active Goals (${draftSettings.goals.length})</h3>
+              <button type="button" id="add-goal-btn" class="secondary">+ Add Goal</button>
             </div>
+            ${draftSettings.goals.length > 0
+        ? `<div class="options-share-bar" id="options-share-bar" aria-label="Target Goal Share Distribution">
+                    ${draftSettings.goals
+          .map((g, idx) => {
+            const pct = pctMap.get(g.id) ?? 0;
+            const color = GOAL_ACCENTS[idx % GOAL_ACCENTS.length];
+            return `<div class="options-share-seg" data-share-seg="${g.id}" style="width: ${pct}%; background: ${color};" title="${escapeAttr(g.name)}: ${pct}% target share"></div>`;
+          })
+          .join('')}
+                  </div>`
+        : ''
+      }
             <div id="goals-list">
-              ${
-                draftSettings.goals.length === 0
-                  ? `<p id="no-goals-msg" style="color: var(--muted);">No goals configured yet. Add at least one goal to build a prioritized queue.</p>`
-                  : draftSettings.goals
-                      .map(
-                        (g, idx) => `
-                    <div class="goal-item" data-goal-id="${g.id}">
+              ${draftSettings.goals.length === 0
+        ? `<p id="no-goals-msg">No goals configured yet. Add at least one goal to build a prioritized queue.</p>`
+        : draftSettings.goals
+          .map(
+            (g, idx) => {
+              const color = GOAL_ACCENTS[idx % GOAL_ACCENTS.length];
+              return `
+                    <div class="goal-item${justAppliedFromCopilot ? ' is-copilot-applied' : ''}" data-goal-id="${g.id}">
                       <div class="goal-header">
-                        <strong>#${idx + 1}</strong>
+                        <strong class="goal-rank-badge">
+                          <span class="goal-color-dot" style="background: ${color};" aria-hidden="true"></span>
+                          <span>#${idx + 1}</span>
+                        </strong>
                         <span class="pct-badge" data-goal-pct="${g.id}">${pctMap.get(g.id) ?? 0}% share</span>
-                        <div style="display: flex; gap: 6px;">
-                          <button type="button" class="secondary move-up-btn" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑ Up</button>
-                          <button type="button" class="secondary move-down-btn" data-idx="${idx}" ${idx === draftSettings.goals.length - 1 ? 'disabled' : ''}>↓ Down</button>
+                        <div class="goal-item-actions">
+                          <button type="button" class="secondary move-up-btn inline-icon-btn" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                            <span>Up</span>
+                          </button>
+                          <button type="button" class="secondary move-down-btn inline-icon-btn" data-idx="${idx}" ${idx === draftSettings.goals.length - 1 ? 'disabled' : ''}>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <span>Down</span>
+                          </button>
                           <button type="button" class="danger remove-goal-btn" data-idx="${idx}">Remove</button>
                         </div>
                       </div>
@@ -269,8 +316,8 @@ export async function mountOptionsPage(
                           Goal Name
                           <input type="text" class="goal-name-input" data-idx="${idx}" value="${escapeAttr(g.name)}" placeholder="e.g., Backend / Rust" />
                         </label>
-                        <label style="max-width: 150px;">
-                          Weight (${pctMap.get(g.id) ?? 0}%)
+                        <label class="field-compact-weight">
+                          <span data-weight-label="${g.id}">Weight (${pctMap.get(g.id) ?? 0}%)</span>
                           <input type="number" min="0.1" step="0.1" class="goal-weight-input" data-idx="${idx}" value="${g.weight}" />
                         </label>
                       </div>
@@ -279,10 +326,11 @@ export async function mountOptionsPage(
                         <textarea rows="2" class="goal-desc-input" data-idx="${idx}" placeholder="Describe what videos count toward this goal...">${escapeHtml(g.description)}</textarea>
                       </label>
                     </div>
-                  `
-                      )
-                      .join('')
-              }
+                  `;
+            }
+          )
+          .join('')
+      }
             </div>
           </div>
         </div>
@@ -294,7 +342,7 @@ export async function mountOptionsPage(
           <strong>Data-Sharing & Privacy Notice:</strong> When scoring videos, video titles, channels, description excerpts, and your goal descriptions are sent to <strong>${providerLabel}</strong> and its configured model providers, which may log them according to their terms. Your API key is stored only in this extension's local storage and is never exposed to YouTube pages.
         </div>
         <div class="field-row">
-          <label style="max-width: 180px;">
+          <label class="field-compact-provider">
             Provider
             <select id="provider-select">
               <option value="openrouter" ${draftSettings.provider === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
@@ -305,24 +353,30 @@ export async function mountOptionsPage(
             ${providerLabel} API Key
             <input type="password" id="api-key-input" value="${escapeAttr(draftApiKey)}" placeholder="${keyPlaceholder}" autocomplete="off" />
           </label>
-          <div style="min-width: 220px; font-size: 0.85rem; display: flex; flex-direction: column; gap: 6px;">
+          <div class="key-status-col">
             <div>Saved Key: <code id="masked-key-display">${state.hasApiKey ? escapeHtml(state.maskedApiKey) : 'Not configured'}</code></div>
-            <div>
+            <div class="key-actions-row">
               <button type="button" class="secondary" id="test-api-key-btn">Test Key Connection</button>
+              ${autoDetectedProviderNote
+        ? `<span class="provider-autodetect-pill" id="provider-autodetect-pill">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                      <span>${escapeHtml(autoDetectedProviderNote)}</span>
+                    </span>`
+        : ''
+      }
             </div>
           </div>
         </div>
-        ${
-          keyTestMessage
-            ? `<div style="margin-bottom: 12px; font-size: 0.84rem; color: ${keyTestError ? 'var(--danger)' : 'var(--success)'};" id="key-test-status">${escapeHtml(keyTestMessage)}</div>`
-            : ''
-        }
+        ${keyTestMessage
+        ? `<div class="key-test-feedback ${keyTestError ? 'is-error' : 'is-ok'}" id="key-test-status">${escapeHtml(keyTestMessage)}</div>`
+        : ''
+      }
         <div class="field-row">
           <label>
             Primary Model ID
             <input type="text" id="primary-model-input" value="${escapeAttr(draftSettings.primaryModel)}" />
           </label>
-          <label style="max-width: 160px;">
+          <label class="field-compact-batch">
             Batch Size (videos/request)
             <input type="number" id="batch-size-input" min="1" max="50" value="${draftSettings.batchSize}" />
           </label>
@@ -378,14 +432,27 @@ export async function mountOptionsPage(
         </div>
       </section>
 
-      <div style="display: flex; align-items: center;">
+      <div class="save-footer-bar">
         <button type="button" id="save-options-btn">Save Options</button>
         <span class="status-toast" id="save-status">${escapeHtml(statusMessage)}</span>
       </div>
     `;
 
+    justAppliedFromCopilot = false;
     syncInputsFromDOM();
     attachHandlers();
+  };
+
+  const syncLiveWeightShares = () => {
+    const normalized = normalizeGoalWeights(draftSettings.goals);
+    for (const w of normalized) {
+      const badge = container.querySelector<HTMLElement>(`[data-goal-pct="${w.id}"]`);
+      if (badge) badge.textContent = `${w.percentage}% share`;
+      const label = container.querySelector<HTMLElement>(`[data-weight-label="${w.id}"]`);
+      if (label) label.textContent = `Weight (${w.percentage}%)`;
+      const seg = container.querySelector<HTMLElement>(`[data-share-seg="${w.id}"]`);
+      if (seg) seg.style.width = `${w.percentage}%`;
+    }
   };
 
   const syncInputsFromDOM = () => {
@@ -408,6 +475,14 @@ export async function mountOptionsPage(
     });
 
     container.querySelectorAll<HTMLInputElement>('.goal-weight-input').forEach((el) => {
+      el.addEventListener('input', () => {
+        const idx = Number(el.dataset.idx);
+        const val = parseFloat(el.value);
+        if (draftSettings.goals[idx] && !Number.isNaN(val) && val > 0) {
+          draftSettings.goals[idx].weight = val;
+          syncLiveWeightShares();
+        }
+      });
       el.addEventListener('change', () => {
         const idx = Number(el.dataset.idx);
         const val = parseFloat(el.value);
@@ -423,6 +498,7 @@ export async function mountOptionsPage(
         const newProvider = providerEl.value as ScoringProvider;
         if (newProvider !== draftSettings.provider) {
           draftSettings.provider = newProvider;
+          autoDetectedProviderNote = '';
           if (newProvider === 'gemini') {
             if (
               !draftSettings.primaryModel ||
@@ -452,6 +528,7 @@ export async function mountOptionsPage(
         const trimmed = draftApiKey.trim();
         if (trimmed.startsWith('AIzaSy') && draftSettings.provider !== 'gemini') {
           draftSettings.provider = 'gemini';
+          autoDetectedProviderNote = 'Auto-switched to Google Gemini';
           if (
             !draftSettings.primaryModel ||
             draftSettings.primaryModel === defaultOpenRouterSettings.primaryModel
@@ -462,6 +539,7 @@ export async function mountOptionsPage(
           render();
         } else if (trimmed.startsWith('sk-or-') && draftSettings.provider !== 'openrouter') {
           draftSettings.provider = 'openrouter';
+          autoDetectedProviderNote = 'Auto-switched to OpenRouter';
           if (
             !draftSettings.primaryModel ||
             draftSettings.primaryModel === defaultGeminiSettings.primaryModel
@@ -617,6 +695,7 @@ export async function mountOptionsPage(
           collectFormValues();
           draftSettings.goals = msg.diff.proposedGoals.map((g) => ({ ...g }));
           msg.status = 'applied';
+          justAppliedFromCopilot = true;
           render();
         }
       });

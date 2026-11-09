@@ -4,13 +4,19 @@
  */
 
 :root {
+  color-scheme: dark;
+
   /* Surfaces & Neutrals (YouTube Dark Foundation) */
   --dt-bg: #0f0f0f;
   --dt-surface-panel: #161616;
+  --dt-surface-queue-card: #181818;
+  --dt-surface-queue-card-hover: #202020;
   --dt-surface-card: #1e1e1e;
   --dt-surface-hover: #272727;
+  --dt-surface-active: #383838;
   --dt-surface-inset: #0a0a0a;
   --dt-surface-elevated: #212121;
+  --dt-surface-tooltip: #141414;
 
   /* Borders & Dividers */
   --dt-border-subtle: rgba(255, 255, 255, 0.08);
@@ -40,11 +46,13 @@
   --dt-goal-fun-border: rgba(192, 132, 252, 0.3);
 
   --dt-status-warn: #f59e0b;
+  --dt-status-warn-text: #fde68a;
   --dt-status-warn-subtle: rgba(245, 158, 11, 0.15);
   --dt-status-warn-border: rgba(245, 158, 11, 0.3);
 
   --dt-status-danger: #ef4444;
   --dt-status-danger-hover: #dc2626;
+  --dt-status-danger-text: #fecaca;
   --dt-status-danger-subtle: rgba(239, 68, 68, 0.15);
   --dt-status-danger-border: rgba(239, 68, 68, 0.3);
 

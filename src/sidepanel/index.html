@@ -86,6 +86,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       margin-bottom: 8px;
     }
 
@@ -95,6 +96,9 @@
       letter-spacing: -0.01em;
       margin: 0;
       color: var(--dt-text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
 
     .preview-count {
@@ -103,6 +107,31 @@
       font-size: 0.75rem;
       font-family: var(--dt-font-mono);
       font-variant-numeric: tabular-nums;
+    }
+
+    .preview-runtime-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--dt-surface-inset);
+      border: 1px solid var(--dt-border-subtle);
+      border-radius: var(--dt-radius-full);
+      padding: 2px 8px;
+      font-size: 0.6875rem;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--dt-text-secondary);
+      white-space: nowrap;
+    }
+
+    .preview-runtime-pill svg {
+      color: var(--dt-accent-red);
+      flex-shrink: 0;
+    }
+
+    .preview-runtime-pill strong {
+      color: var(--dt-text-primary);
+      font-weight: 600;
     }
 
     .preview-toolbar {
@@ -185,11 +214,17 @@
       transition: filter 0.15s ease, opacity 0.15s ease, width 0.2s ease;
     }
 
+    .goal-alloc-seg:focus-visible {
+      outline: 2px solid var(--dt-text-primary);
+      outline-offset: -2px;
+    }
+
     .goal-alloc-bar:hover .goal-alloc-seg {
       opacity: 0.75;
     }
 
-    .goal-alloc-bar:hover .goal-alloc-seg:hover {
+    .goal-alloc-bar:hover .goal-alloc-seg:hover,
+    .goal-alloc-seg:focus-visible {
       opacity: 1;
       filter: brightness(1.2);
     }
@@ -203,7 +238,7 @@
       bottom: calc(100% + 6px);
       left: 50%;
       transform: translateX(-50%) translateY(4px);
-      background: #141414;
+      background: var(--dt-surface-tooltip);
       border: 1px solid var(--dt-border-default);
       color: var(--dt-text-primary);
       font-size: 0.6875rem;
@@ -317,13 +352,47 @@
     .alert-warn {
       background: var(--dt-status-warn-subtle);
       border: 1px solid var(--dt-status-warn-border);
-      color: #fde68a;
+      color: var(--dt-status-warn-text);
     }
 
     .alert-error {
       background: var(--dt-status-danger-subtle);
       border: 1px solid var(--dt-status-danger-border);
-      color: #fecaca;
+      color: var(--dt-status-danger-text);
+    }
+
+    .status-actions-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .alert-action-row {
+      margin-top: 6px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .alert-detail-line {
+      margin-top: 4px;
+      font-size: 0.75rem;
+      opacity: 0.9;
+    }
+
+    .scoring-progress-wrap {
+      margin-top: 8px;
+    }
+
+    .unscored-list-box {
+      margin-top: 8px;
+      font-size: 0.75rem;
+      color: var(--dt-text-secondary);
+      line-height: 1.4;
+    }
+
+    .apply-controls-wrap {
+      margin: 10px 0;
     }
 
     button {
@@ -355,13 +424,13 @@
     }
 
     button.secondary {
-      background: #272727;
+      background: var(--dt-surface-hover);
       color: var(--dt-text-primary);
       border: 1px solid var(--dt-border-subtle);
     }
 
     button.secondary:hover:not(:disabled) {
-      background: #383838;
+      background: var(--dt-surface-active);
       border-color: rgba(255, 255, 255, 0.15);
     }
 
@@ -402,20 +471,93 @@
     }
 
     .queue-card {
-      background: #181818;
+      background: var(--dt-surface-queue-card);
       border: 1px solid var(--dt-border-subtle);
       border-radius: var(--dt-radius-md);
       overflow: hidden;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+      transition:
+        border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+        background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+        box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .queue-card:hover {
-      background: #202020;
+      background: var(--dt-surface-queue-card-hover);
       border-color: var(--dt-border-hover);
     }
 
     .queue-card.has-override {
       border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    /* Cross-highlighting from Goal Horizon Bar */
+    .queue-card-list.is-highlighting-goal .queue-card {
+      opacity: 0.38;
+    }
+
+    .queue-card-list.is-highlighting-goal .queue-card.is-goal-match {
+      opacity: 1;
+      background: var(--dt-surface-elevated);
+      border-color: var(--card-goal-color, var(--dt-goal-useful));
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    @keyframes dtCardResequence {
+      0% {
+        opacity: 0.65;
+        transform: translateY(4px);
+      }
+
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes dtCardSpotlight {
+      0% {
+        box-shadow: 0 0 0 2px var(--card-goal-color, var(--dt-goal-useful));
+      }
+
+      100% {
+        box-shadow: 0 0 0 0 transparent;
+      }
+    }
+
+    .queue-card.is-resequenced {
+      animation: dtCardResequence 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation-delay: var(--stagger-delay, 0ms);
+    }
+
+    .queue-card.is-spotlighted {
+      animation: dtCardSpotlight 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .rank-shift-badge {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.625rem;
+      font-weight: 600;
+      padding: 1px 4px;
+      border-radius: var(--dt-radius-xs);
+      letter-spacing: 0.01em;
+    }
+
+    .rank-shift-up,
+    .rank-shift-new {
+      background: var(--dt-goal-useful-subtle);
+      color: var(--dt-goal-useful);
+      border: 1px solid var(--dt-goal-useful-border);
+    }
+
+    .rank-shift-down {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--dt-text-secondary);
+      border: 1px solid var(--dt-border-subtle);
     }
 
     .queue-card-main {
@@ -773,9 +915,14 @@
       gap: 6px;
     }
 
-    .ov-theme-input,
     .ov-fun-input,
     .ov-rel-input {
+      width: 100%;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ov-theme-input {
       width: 100%;
     }
 
@@ -807,17 +954,161 @@
     .progress-bar-inner {
       height: 100%;
       background: var(--dt-accent-red);
-      transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
       border-radius: var(--dt-radius-full);
     }
 
+    @keyframes dtCuePulse {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: 0.4;
+        transform: scale(0.85);
+      }
+    }
+
+    .cue-status-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--dt-text-primary);
+    }
+
+    .cue-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dt-accent-red);
+      flex-shrink: 0;
+      animation: dtCuePulse 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    .apply-summary-banner {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: var(--dt-radius-md);
+      font-size: 0.75rem;
+      line-height: 1.4;
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      animation: dtCardResequence 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .apply-summary-banner svg {
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .apply-summary-banner.is-success {
+      background: var(--dt-goal-useful-subtle);
+      border: 1px solid var(--dt-goal-useful-border);
+      color: var(--dt-goal-useful);
+    }
+
+    .apply-summary-banner.is-partial {
+      background: var(--dt-status-warn-subtle);
+      border: 1px solid var(--dt-status-warn-border);
+      color: var(--dt-status-warn-text);
+    }
+
+    .apply-summary-banner.is-stopped {
+      background: var(--dt-surface-panel);
+      border: 1px solid var(--dt-border-default);
+      color: var(--dt-text-secondary);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+
+      .queue-card.is-resequenced {
+        transform: none !important;
+      }
+    }
+
     /* Other Scored Videos & Cleanup Card */
+    #other-scored-details {
+      margin-top: 10px;
+    }
+
     #other-scored-details summary {
+      cursor: pointer;
+      color: var(--dt-text-secondary);
+      font-size: 0.75rem;
+      font-weight: 500;
+      user-select: none;
       transition: color 0.12s ease;
     }
 
     #other-scored-details summary:hover {
       color: var(--dt-text-primary);
+    }
+
+    .other-scored-list {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .other-scored-row {
+      border-bottom: 1px solid var(--dt-border-subtle);
+      padding: 6px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .other-scored-row:last-child {
+      border-bottom: none;
+    }
+
+    .other-scored-info {
+      min-width: 0;
+      flex: 1;
+      font-size: 0.75rem;
+      line-height: 1.35;
+    }
+
+    .other-scored-meta {
+      color: var(--dt-text-secondary);
+      font-size: 0.6875rem;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .other-scored-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .cleanup-description {
+      color: var(--dt-text-secondary);
+      font-size: 0.75rem;
+      margin: 0 0 6px 0;
+      line-height: 1.4;
+    }
+
+    .cleanup-meta {
+      color: var(--dt-text-secondary);
+      font-size: 0.6875rem;
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
     }
 
     #cleanup-list {

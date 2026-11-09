@@ -265,12 +265,13 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       .click();
     await new Promise((r) => setTimeout(r, 15));
 
-    // v2 is now in the preview list with an overridden marker, and no extra OpenRouter call occurred
+    // v2 is now in the preview list with an overridden marker, NEW rank-shift badge, and no extra OpenRouter call occurred
     expect(openRouterCalls).toBe(2);
     const v2Row = container.querySelector('#preview-table [data-video-id="v2"]');
     expect(v2Row).not.toBeNull();
     expect(v2Row?.textContent).toContain('Fun:9*');
     expect(v2Row?.textContent).toContain('overridden');
+    expect(v2Row?.querySelector('.rank-shift-badge')?.textContent).toBe('NEW');
 
     // 6. Mode switch rebuilds preview without rescoring
     const modeSelect = container.querySelector<HTMLSelectElement>(
@@ -536,13 +537,17 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     expect(drawerSummary?.textContent).toContain('Scores & Overrides');
     expect(drawerSummary?.textContent).toContain('Fun:6');
 
-    // 6. Goal allocation bar is visible while unbordered breakdown is hidden
+    // 6. Goal allocation bar is visible while unbordered breakdown is hidden, and session runtime pill is shown
+    const runtimePill = container.querySelector('.preview-runtime-pill');
+    expect(runtimePill).not.toBeNull();
+    expect(runtimePill?.textContent).toContain('21m');
+
     const allocBar = container.querySelector('.goal-alloc-bar');
     expect(allocBar).not.toBeNull();
     const hiddenBreakdown = container.querySelector<HTMLElement>('#goal-minutes-totals');
     expect(hiddenBreakdown?.style.display).toBe('none');
 
-    // Hover on allocation segment reveals tooltip with color meaning
+    // Hover on allocation segment reveals tooltip with color meaning and cross-highlights matching queue cards
     const seg = container.querySelector<HTMLElement>('.goal-alloc-seg');
     expect(seg).not.toBeNull();
     const tooltip = container.querySelector<HTMLElement>('#goal-alloc-tooltip');
@@ -553,8 +558,24 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     expect(tooltip?.classList.contains('visible')).toBe(true);
     expect(tooltip?.textContent).toContain('Rust');
     expect(tooltip?.textContent).toContain('21 min');
+    expect(list?.classList.contains('is-highlighting-goal')).toBe(true);
+    expect(card?.classList.contains('is-goal-match')).toBe(true);
+
+    seg?.click();
+    expect(card?.classList.contains('is-spotlighted')).toBe(true);
 
     seg?.dispatchEvent(new Event('mouseleave'));
+    expect(tooltip?.classList.contains('visible')).toBe(false);
+    expect(list?.classList.contains('is-highlighting-goal')).toBe(false);
+    expect(card?.classList.contains('is-goal-match')).toBe(false);
+
+    // Keyboard focus and Enter/Space on allocation segment also reveals tooltip and spotlights first card
+    seg?.dispatchEvent(new Event('focus'));
+    expect(tooltip?.classList.contains('visible')).toBe(true);
+    expect(list?.classList.contains('is-highlighting-goal')).toBe(true);
+    seg?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(card?.classList.contains('is-spotlighted')).toBe(true);
+    seg?.dispatchEvent(new Event('blur'));
     expect(tooltip?.classList.contains('visible')).toBe(false);
 
     // Drawer body contains score breakdown and Edit Scores button
@@ -590,8 +611,8 @@ describe('formatApplySummary: honest apply results', () => {
       clearOverride: async () => orchestrator.getStatusAndPreview(),
       changeMode: async () => orchestrator.getStatusAndPreview(),
       changePriority: async () => orchestrator.getStatusAndPreview(),
-      cancelApply: async () => {},
-      openOptions: () => {},
+      cancelApply: async () => { },
+      openOptions: () => { },
     });
 
     const alertEl = container.querySelector('#missing-key-prompt');

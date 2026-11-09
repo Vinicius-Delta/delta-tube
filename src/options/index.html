@@ -138,13 +138,19 @@
       box-shadow: 0 0 0 1px var(--dt-border-focus);
     }
 
+    input[type="number"] {
+      font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
     code {
       font-family: var(--dt-font-mono);
+      font-variant-numeric: tabular-nums;
       background: var(--dt-surface-inset);
       padding: 2px 6px;
       border-radius: var(--dt-radius-xs);
       border: 1px solid var(--dt-border-subtle);
-      font-size: 0.8125rem;
+      font-size: 0.75rem;
       color: var(--dt-text-primary);
     }
 
@@ -177,13 +183,13 @@
     }
 
     button.secondary {
-      background: #272727;
+      background: var(--dt-surface-hover);
       color: var(--dt-text-primary);
       border: 1px solid var(--dt-border-subtle);
     }
 
     button.secondary:hover:not(:disabled) {
-      background: #383838;
+      background: var(--dt-surface-active);
       border-color: rgba(255, 255, 255, 0.15);
     }
 
@@ -202,11 +208,110 @@
       padding: 12px 14px;
       margin-bottom: 10px;
       background: var(--dt-surface-card);
-      transition: border-color 0.15s ease;
+      transition:
+        border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+        box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .goal-item:hover {
       border-color: var(--dt-border-hover);
+    }
+
+    @keyframes dtGoalAppliedPulse {
+      0% {
+        border-color: var(--dt-goal-useful);
+        box-shadow: 0 0 0 2px var(--dt-goal-useful-subtle);
+        transform: translateY(-2px);
+      }
+
+      100% {
+        border-color: var(--dt-border-subtle);
+        box-shadow: none;
+        transform: translateY(0);
+      }
+    }
+
+    .goal-item.is-copilot-applied {
+      animation: dtGoalAppliedPulse 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .options-share-bar {
+      display: flex;
+      width: 100%;
+      height: 6px;
+      border-radius: var(--dt-radius-full);
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.06);
+      margin-bottom: 10px;
+    }
+
+    .options-share-seg {
+      height: 100%;
+      transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), filter 0.15s ease;
+    }
+
+    .options-share-seg:hover {
+      filter: brightness(1.2);
+    }
+
+    .goal-color-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .inline-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .inline-icon-btn svg,
+    .copilot-header-title svg,
+    .copilot-chip svg,
+    .diff-badge-rescore svg,
+    .diff-badge-no-rescore svg,
+    .diff-status-applied svg {
+      flex-shrink: 0;
+    }
+
+    .copilot-header-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .copilot-header-title svg {
+      color: var(--dt-accent-red);
+    }
+
+    .provider-autodetect-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: var(--dt-radius-full);
+      background: var(--dt-goal-useful-subtle);
+      border: 1px solid var(--dt-goal-useful-border);
+      color: var(--dt-goal-useful);
+      font-size: 0.71875rem;
+      font-weight: 500;
+      animation: dtMsgArrive 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes dtMsgArrive {
+      0% {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+
+      100% {
+        opacity: 1;
+        transform: translateY(0);
+      }
     }
 
     .goal-header {
@@ -320,7 +425,7 @@
 
     .copilot-msg.user {
       align-self: flex-end;
-      background: #272727;
+      background: var(--dt-surface-hover);
       color: #ffffff;
       border: 1px solid var(--dt-border-subtle);
       border-bottom-right-radius: 2px;
@@ -356,12 +461,24 @@
       font-size: 0.75rem;
       cursor: pointer;
       font-weight: 500;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+    }
+
+    .copilot-chip svg {
+      color: var(--dt-text-secondary);
+      transition: color 0.12s ease;
     }
 
     .copilot-chip:hover {
       background: var(--dt-surface-hover);
       border-color: var(--dt-border-hover);
+    }
+
+    .copilot-chip:hover svg {
+      color: var(--dt-text-primary);
     }
 
     .copilot-input-bar {
@@ -399,10 +516,44 @@
       padding: 3px 0;
       border-bottom: 1px dashed var(--dt-border-subtle);
       color: var(--dt-text-secondary);
+      font-variant-numeric: tabular-nums;
     }
 
     .diff-proposal-item:last-child {
       border-bottom: none;
+    }
+
+    .diff-item-added {
+      color: var(--dt-goal-useful);
+      font-family: var(--dt-font-mono);
+    }
+
+    .diff-item-removed {
+      color: var(--dt-status-danger);
+      font-family: var(--dt-font-mono);
+    }
+
+    .diff-item-modified {
+      color: var(--dt-accent-red);
+      font-family: var(--dt-font-mono);
+    }
+
+    .diff-item-desc-note {
+      color: var(--dt-text-secondary);
+      font-size: 0.75rem;
+    }
+
+    .diff-status-applied {
+      color: var(--dt-goal-useful);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .diff-status-discarded {
+      color: var(--dt-text-secondary);
+      font-style: italic;
     }
 
     .diff-badge-rescore {
@@ -434,15 +585,124 @@
       align-items: center;
     }
 
+    .copilot-warning-wrap {
+      padding: 12px 12px 0 12px;
+    }
+
     .copilot-warning-banner {
       background: var(--dt-status-warn-subtle);
       border: 1px solid var(--dt-status-warn-border);
-      color: #fbbf24;
+      color: var(--dt-status-warn-text);
       padding: 8px 10px;
       border-radius: var(--dt-radius-md);
       font-size: 0.78125rem;
       margin-bottom: 8px;
       line-height: 1.4;
+    }
+
+    .section-description {
+      color: var(--dt-text-secondary);
+      font-size: 0.8125rem;
+      margin: 0 0 14px 0;
+      line-height: 1.45;
+    }
+
+    .copilot-subtitle {
+      font-size: 0.75rem;
+      font-weight: 400;
+      color: var(--dt-text-secondary);
+    }
+
+    .active-goals-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .active-goals-header h3 {
+      margin: 0;
+      font-size: 0.9375rem;
+    }
+
+    #add-goal-btn {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+    }
+
+    #no-goals-msg {
+      color: var(--dt-text-secondary);
+      font-size: 0.8125rem;
+    }
+
+    .goal-rank-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .goal-item-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .field-compact-weight {
+      max-width: 150px;
+    }
+
+    .field-compact-provider {
+      max-width: 180px;
+    }
+
+    .field-compact-batch {
+      max-width: 160px;
+    }
+
+    .key-status-col {
+      min-width: 220px;
+      font-size: 0.8125rem;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .key-actions-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .key-test-feedback {
+      margin-bottom: 12px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+    }
+
+    .key-test-feedback.is-error {
+      color: var(--dt-status-danger);
+    }
+
+    .key-test-feedback.is-ok {
+      color: var(--dt-goal-useful);
+    }
+
+    .save-footer-bar {
+      display: flex;
+      align-items: center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
   </style>
 </head>
