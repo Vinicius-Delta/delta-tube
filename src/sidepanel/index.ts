@@ -166,7 +166,12 @@ export async function mountSidePanel(
 
     container.innerHTML = `
       <h1>
-        <span>DeltaTube Prioritizer</span>
+        <span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          DeltaTube Prioritizer
+        </span>
         <button type="button" class="secondary" id="open-options-btn">Options</button>
       </h1>
 
@@ -223,7 +228,7 @@ export async function mountSidePanel(
       }
 
         <div class="status-actions-row">
-          <button type="button" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
+          <button type="button" class="${totalVideos > 0 ? 'secondary' : ''}" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
             ${isReadingList ? 'Reading Watch Later...' : 'Read Watch Later List'}
           </button>
           <button type="button" id="score-pending-btn" ${state.noGoalsConfigured || state.pendingCount === 0 || scoringActive
