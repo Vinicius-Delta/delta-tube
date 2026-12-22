@@ -37,12 +37,15 @@ export interface ScoreRecord {
   theme: string;
   /** Relevance score from 0 to 10 keyed by goal.id */
   relevance: Record<string, number>;
+  /** Inspiring score from 0 to 10 */
+  inspiring: number;
   /** Fun score from 0 to 10 */
   fun: number;
 }
 
 export interface Override {
   theme?: string;
+  inspiring?: number;
   fun?: number;
   relevance?: Record<string, number>;
 }
@@ -54,6 +57,7 @@ export interface Settings {
   queuePriority: QueuePriority;
   k: number;
   relevanceThreshold: number;
+  inspiringThreshold: number;
   funThreshold: number;
   batchSize: number;
   pacing: ApplyPacing;
@@ -61,7 +65,7 @@ export interface Settings {
   fallbackModels: string[];
 }
 
-export type QueueLane = 'useful' | 'fun';
+export type QueueLane = 'useful' | 'inspiring' | 'fun';
 
 export interface QueueItem {
   position: number;
@@ -84,11 +88,12 @@ export interface QueueResult {
 }
 
 export const defaultGeminiSettings = {
-  primaryModel: 'gemini-2.5-flash',
+  primaryModel: 'gemini-3.8-flash',
   fallbackModels: [
-    'gemini-1.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.1-pro-preview',
     'gemini-2.5-flash-lite',
-    'gemini-2.5-pro',
   ],
 };
 
@@ -110,6 +115,7 @@ export const defaultSettings: Settings = {
   queuePriority: 'relevance',
   k: 25,
   relevanceThreshold: 5,
+  inspiringThreshold: 6,
   funThreshold: 6,
   batchSize: 20,
   pacing: 'Moderate',

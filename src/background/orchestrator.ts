@@ -19,7 +19,7 @@ import {
   generateGoalCopilotReply,
   GoalCopilotMessage,
 } from './openrouter';
-import { ScoreStore } from './storage';
+import { ScoreStore, LEGACY_REMOVED_MODELS } from './storage';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
 
 export interface PrioritizerStatus {
@@ -409,7 +409,34 @@ export class BackgroundOrchestrator {
               };
             }
             await this.store.saveRuntimeState({ lastError: undefined });
-            return { ok: true, info: `(${maskApiKey(key)}, length ${key.length})` };
+            let availableModels: string[] = [];
+            try {
+              const data = JSON.parse(bodyText) as {
+                models?: Array<{
+                  name?: string;
+                  supportedGenerationMethods?: string[];
+                }>;
+              };
+              if (Array.isArray(data.models)) {
+                availableModels = data.models
+                  .filter((m) =>
+                    m.supportedGenerationMethods?.includes('generateContent')
+                  )
+                  .map((m) => (m.name || '').replace(/^models\//, ''))
+                  .filter((m) => Boolean(m) && !LEGACY_REMOVED_MODELS.has(m));
+              }
+            } catch {
+              // ignore parse errors
+            }
+            const infoSuffix =
+              availableModels.length > 0
+                ? ` — Active models: ${availableModels.slice(0, 3).join(', ')}`
+                : '';
+            return {
+              ok: true,
+              info: `(${maskApiKey(key)}, length ${key.length})${infoSuffix}`,
+              availableModels,
+            };
           } else {
             const r = await fetch('https://openrouter.ai/api/v1/key', {
               method: 'GET',

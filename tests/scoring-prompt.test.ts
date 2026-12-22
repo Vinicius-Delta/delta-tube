@@ -92,6 +92,11 @@ describe('4.1 Batch prompt builder', () => {
         - 3-4: Tangentially related or very weak connection
         - 5-7: Solidly relevant and useful for the goal
         - 8-10: Directly addresses the core of the goal with high value
+      - inspiring: An integer from 0 to 10 measuring awe, motivation, creative craftsmanship, intellectual depth, or perspective shifts:
+        - 0-2: Routine, mundane, or purely transactional with no creative or inspiring spark
+        - 3-5: Interesting ideas, thoughtful perspective, or mild creative polish
+        - 6-8: Inspiring craftsmanship, motivating essay, or deep perspective shift
+        - 9-10: Profoundly moving, breathtaking craft, or paradigm-shifting life motivation
       - fun: An integer from 0 to 10 measuring pure entertainment / enjoyment / relaxation value:
         - 0-2: Dry lecture, purely utilitarian reference, or low entertainment
         - 3-5: Moderately engaging informational content
@@ -99,9 +104,10 @@ describe('4.1 Batch prompt builder', () => {
         - 9-10: Purely fun, hilarious, or captivating leisure watch
 
       Calibration Examples:
-      - A deep-dive "Async Rust Tokio Internals" tutorial for a user with goals {"g_rust": "Rust backend", "g_jp": "Japanese"} -> {"id": "ex1", "theme": "rust", "relevance": {"g_rust": 9, "g_jp": 0}, "fun": 4}
-      - A comedy sketch or gaming highlight unrelated to goals -> {"id": "ex2", "theme": "comedy", "relevance": {"g_rust": 0, "g_jp": 0}, "fun": 9}
-      - A Japanese street food vlog in Tokyo -> {"id": "ex3", "theme": "japanese", "relevance": {"g_rust": 0, "g_jp": 7}, "fun": 8}",
+      - A deep-dive "Async Rust Tokio Internals" tutorial for a user with goals {"g_rust": "Rust backend", "g_jp": "Japanese"} -> {"id": "ex1", "theme": "rust", "relevance": {"g_rust": 9, "g_jp": 0}, "inspiring": 4, "fun": 4}
+      - A comedy sketch or gaming highlight unrelated to goals -> {"id": "ex2", "theme": "comedy", "relevance": {"g_rust": 0, "g_jp": 0}, "inspiring": 1, "fun": 9}
+      - A Japanese street food vlog in Tokyo -> {"id": "ex3", "theme": "japanese", "relevance": {"g_rust": 0, "g_jp": 7}, "inspiring": 6, "fun": 8}
+      - A breathtaking documentary on woodworking and Japanese joinery craft -> {"id": "ex4", "theme": "craftsmanship", "relevance": {"g_rust": 0, "g_jp": 3}, "inspiring": 9, "fun": 6}",
         "user": "User Goals:
       - "g_rust" (Backend/Rust): Systems programming, async Rust, and distributed backends
       - "g_jp" (Japanese): Japanese language listening and grammar
@@ -110,7 +116,7 @@ describe('4.1 Batch prompt builder', () => {
       ["japanese","rust"]
 
       Required Output Schema per item:
-      {"id": "<video id>", "theme": "<lowercase theme>", "relevance": {"g_rust": <0-10>, "g_jp": <0-10>}, "fun": <0-10>}
+      {"id": "<video id>", "theme": "<lowercase theme>", "relevance": {"g_rust": <0-10>, "g_jp": <0-10>}, "inspiring": <0-10>, "fun": <0-10>}
 
       Videos Batch (JSON):
       [{"id":"vid-1","title":"Tokio Async Deep Dive","channel":"Jon Gjengset","durationSeconds":3600,"descriptionExcerpt":"Exploring async executors in Rust."},{"id":"vid-2","title":"Daily Japanese Conversation Practice","channel":"Nihongo Lab","durationSeconds":900,"descriptionExcerpt":"Listening practice for N3."}]",
@@ -128,18 +134,21 @@ describe('4.2 Response validator and theme normalization', () => {
         id: 'vid-1',
         theme: '  Rust Programming  ',
         relevance: { g_rust: 9, g_jp: 0 },
+        inspiring: 6,
         fun: 5,
       },
       {
         id: 'vid-2',
         theme: 'JAPANESE',
         relevance: { g_rust: 0, g_jp: 8 },
+        inspiring: 7,
         fun: 7,
       },
       {
         id: 'vid-3',
         theme: 'comedy',
         relevance: { g_rust: 1, g_jp: 1 },
+        inspiring: 2,
         fun: 9,
       },
     ]);
@@ -148,10 +157,12 @@ describe('4.2 Response validator and theme normalization', () => {
     expect(res.missingIds).toEqual([]);
     expect(res.valid).toHaveLength(3);
     expect(res.valid[0].theme).toBe('rust programming');
+    expect(res.valid[0].inspiring).toBe(6);
     expect(res.valid[1].theme).toBe('japanese');
+    expect(res.valid[1].inspiring).toBe(7);
   });
 
-  it('rejects out-of-range scores, missing goal entries, unknown ids, and returns missingIds for partial/malformed batches', () => {
+  it('rejects out-of-range scores, missing goal entries, missing inspiring score, unknown ids, and returns missingIds for partial/malformed batches', () => {
     const raw = `\`\`\`json
     {
       "scores": [
@@ -159,24 +170,28 @@ describe('4.2 Response validator and theme normalization', () => {
           "id": "vid-1",
           "theme": "Rust",
           "relevance": { "g_rust": 9, "g_jp": 0 },
+          "inspiring": 4,
           "fun": 5
         },
         {
           "id": "vid-2",
           "theme": "Japanese",
           "relevance": { "g_rust": 0 },
+          "inspiring": 5,
           "fun": 7
         },
         {
           "id": "vid-3",
           "theme": "Comedy",
           "relevance": { "g_rust": 12, "g_jp": 0 },
+          "inspiring": 1,
           "fun": 9
         },
         {
           "id": "unknown-id",
           "theme": "Other",
           "relevance": { "g_rust": 5, "g_jp": 5 },
+          "inspiring": 5,
           "fun": 5
         }
       ]
@@ -188,6 +203,20 @@ describe('4.2 Response validator and theme normalization', () => {
     expect(res.valid[0].id).toBe('vid-1');
     // vid-2 is missing g_jp, vid-3 has g_rust = 12 (>10)
     expect(res.missingIds).toEqual(['vid-2', 'vid-3']);
+  });
+
+  it('rejects records missing the inspiring field', () => {
+    const raw = JSON.stringify([
+      {
+        id: 'vid-1',
+        theme: 'Rust',
+        relevance: { g_rust: 9, g_jp: 0 },
+        fun: 5,
+      },
+    ]);
+    const res = validateScoringResponse(raw, ['vid-1'], sampleGoals);
+    expect(res.valid).toHaveLength(0);
+    expect(res.missingIds).toEqual(['vid-1']);
   });
 
   it('returns empty valid list and all batchIds in missingIds on completely invalid JSON', () => {

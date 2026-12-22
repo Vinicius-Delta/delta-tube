@@ -59,6 +59,7 @@ describe('5.1 Score cache and override store', () => {
         id: v.id,
         theme: 'rust',
         relevance: { g1: 7 },
+        inspiring: 3,
         fun: 5,
       })),
       baseGoals
@@ -80,6 +81,7 @@ describe('5.1 Score cache and override store', () => {
         id: v.id,
         theme: 'rust',
         relevance: { g1: 8 },
+        inspiring: 3,
         fun: 4,
       })),
       baseGoals
@@ -100,6 +102,7 @@ describe('5.1 Score cache and override store', () => {
         id: v.id,
         theme: 'general',
         relevance: { g1: 5, g2: 6 },
+        inspiring: 3,
         fun: 3,
       })),
       newGoals
@@ -231,6 +234,7 @@ describe('5.3 Batched scoring run, retries, unscored marking, and model fallback
         id: v.id,
         theme: 'rust',
         relevance: { g1: 7 },
+        inspiring: 3,
         fun: 6,
       }));
 
@@ -281,8 +285,8 @@ describe('5.3 Batched scoring run, retries, unscored marking, and model fallback
               {
                 message: {
                   content: JSON.stringify([
-                    { id: 'v1', theme: 't', relevance: { g1: 8 }, fun: 5 },
-                    { id: 'v2', theme: 't', relevance: { g1: 7 }, fun: 5 },
+                    { id: 'v1', theme: 't', relevance: { g1: 8 }, inspiring: 3, fun: 5 },
+                    { id: 'v2', theme: 't', relevance: { g1: 7 }, inspiring: 3, fun: 5 },
                   ]),
                 },
               },
@@ -310,7 +314,7 @@ describe('5.3 Batched scoring run, retries, unscored marking, and model fallback
               {
                 message: {
                   content: JSON.stringify([
-                    { id: 'v4', theme: 't', relevance: { g1: 6 }, fun: 6 },
+                    { id: 'v4', theme: 't', relevance: { g1: 6 }, inspiring: 3, fun: 6 },
                   ]),
                 },
               },
@@ -370,8 +374,8 @@ describe('5.3 Batched scoring run, retries, unscored marking, and model fallback
             {
               message: {
                 content: JSON.stringify([
-                  { id: 'v1', theme: 'rust', relevance: { g1: 8 }, fun: 5 },
-                  { id: 'v2', theme: 'rust', relevance: { g1: 7 }, fun: 6 },
+                  { id: 'v1', theme: 'rust', relevance: { g1: 8 }, inspiring: 3, fun: 5 },
+                  { id: 'v2', theme: 'rust', relevance: { g1: 7 }, inspiring: 3, fun: 6 },
                 ]),
               },
             },
@@ -422,6 +426,7 @@ describe('5.4 Rate-limit handling', () => {
         id: v.id,
         theme: 'rust',
         relevance: { g1: 7 },
+        inspiring: 3,
         fun: 6,
       }));
 

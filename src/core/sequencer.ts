@@ -18,17 +18,17 @@ export interface ScoredCandidate {
 
 /**
  * Returns the repeating lane rhythm for a given mood mode.
- * Focus = U U U F, Balanced = U U F, Chill = U F F
+ * Focus = U U U I F, Balanced = U U I F, Chill = U I F F
  */
 export function getMoodPattern(mode: MoodMode): QueueLane[] {
   switch (mode) {
     case 'Focus':
-      return ['useful', 'useful', 'useful', 'fun'];
+      return ['useful', 'useful', 'useful', 'inspiring', 'fun'];
     case 'Chill':
-      return ['useful', 'fun', 'fun'];
+      return ['useful', 'inspiring', 'fun', 'fun'];
     case 'Balanced':
     default:
-      return ['useful', 'useful', 'fun'];
+      return ['useful', 'useful', 'inspiring', 'fun'];
   }
 }
 
@@ -65,6 +65,16 @@ export function isEligibleForGoal(
   relevanceThreshold: number
 ): boolean {
   return (score.relevance[goalId] ?? 0) >= relevanceThreshold;
+}
+
+/**
+ * Checks whether a candidate is eligible for the inspiring lane.
+ */
+export function isEligibleForInspiring(
+  score: ScoreRecord,
+  inspiringThreshold: number
+): boolean {
+  return score.inspiring >= inspiringThreshold;
 }
 
 /**
@@ -174,7 +184,7 @@ function compareCandidates(
   a: ScoredCandidate,
   b: ScoredCandidate,
   priority: QueuePriority,
-  lane: 'useful' | 'fun',
+  lane: 'useful' | 'inspiring' | 'fun',
   goalId?: string,
   goals?: Goal[]
 ): number {
@@ -203,10 +213,18 @@ function compareCandidates(
     const relA = a.score.relevance[goalId] ?? 0;
     const relB = b.score.relevance[goalId] ?? 0;
     if (relB !== relA) return relB - relA;
+    if (b.score.inspiring !== a.score.inspiring) return b.score.inspiring - a.score.inspiring;
+    if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
+  } else if (lane === 'inspiring') {
+    if (b.score.inspiring !== a.score.inspiring) return b.score.inspiring - a.score.inspiring;
+    const maxRelA = goals ? maxGoalRelevance(a.score, goals) : 0;
+    const maxRelB = goals ? maxGoalRelevance(b.score, goals) : 0;
+    if (maxRelB !== maxRelA) return maxRelB - maxRelA;
     if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
   } else {
     // lane === 'fun'
     if (b.score.fun !== a.score.fun) return b.score.fun - a.score.fun;
+    if (b.score.inspiring !== a.score.inspiring) return b.score.inspiring - a.score.inspiring;
     const maxRelA = goals ? maxGoalRelevance(a.score, goals) : 0;
     const maxRelB = goals ? maxGoalRelevance(b.score, goals) : 0;
     if (maxRelB !== maxRelA) return maxRelB - maxRelA;
@@ -246,6 +264,37 @@ export function pickBestForGoal(
   const pool = highBand.length > 0 ? highBand : eligible;
 
   pool.sort((a, b) => compareCandidates(a, b, priority, 'useful', goalId));
+
+  return pool[0];
+}
+
+/**
+ * Picks the best candidate for an inspiring slot.
+ * Partitions eligible candidates into High (8–10) and Medium (threshold–7) bands,
+ * and sorts within the highest non-empty band by active QueuePriority.
+ */
+export function pickBestForInspiring(
+  candidates: ScoredCandidate[],
+  goals: Goal[],
+  inspiringThreshold: number,
+  currentQueue: QueueItem[],
+  enforceThemeRule: boolean,
+  priority: QueuePriority = 'relevance'
+): ScoredCandidate | undefined {
+  const eligible = candidates.filter((c) => {
+    if (!isEligibleForInspiring(c.score, inspiringThreshold)) return false;
+    if (enforceThemeRule && !passesThemeRunLimit(currentQueue, c)) return false;
+    return true;
+  });
+
+  if (eligible.length === 0) return undefined;
+
+  const highBand = eligible.filter((c) => c.score.inspiring >= 8);
+  const pool = highBand.length > 0 ? highBand : eligible;
+
+  pool.sort((a, b) =>
+    compareCandidates(a, b, priority, 'inspiring', undefined, goals)
+  );
 
   return pool[0];
 }
@@ -317,7 +366,7 @@ export function computeGoalMinuteCredits(
 }
 
 /**
- * Flags videos whose highest goal relevance is below 3 and whose fun score is below 3.
+ * Flags videos whose highest goal relevance is below 3, inspiring score is below 3, and fun score is below 3.
  */
 export function detectCleanupCandidates(
   videos: Video[],
@@ -329,7 +378,7 @@ export function detectCleanupCandidates(
     const score = scores[video.id];
     if (!score) continue;
     const maxRel = maxGoalRelevance(score, goals);
-    if (maxRel < 3 && score.fun < 3) {
+    if (maxRel < 3 && score.inspiring < 3 && score.fun < 3) {
       cleanup.push(video);
     }
   }
@@ -347,9 +396,10 @@ export function buildQueue(
   settings: Pick<
     Settings,
     'mode' | 'k' | 'relevanceThreshold' | 'funThreshold'
-  > & { queuePriority?: QueuePriority }
+  > & { inspiringThreshold?: number; queuePriority?: QueuePriority }
 ): QueueResult {
   const { mode, k, relevanceThreshold, funThreshold } = settings;
+  const inspiringThreshold = settings.inspiringThreshold ?? 6;
   const queuePriority = settings.queuePriority ?? 'relevance';
 
   // Exclude unscored videos, preserve deterministic ordering
@@ -407,6 +457,24 @@ export function buildQueue(
       return false;
     };
 
+    const tryInspiringWithTheme = (enforceTheme: boolean): boolean => {
+      const pick = pickBestForInspiring(
+        remaining,
+        goals,
+        inspiringThreshold,
+        queue,
+        enforceTheme,
+        queuePriority
+      );
+      if (pick) {
+        chosen = pick;
+        actualLane = 'inspiring';
+        chosenGoalId = undefined;
+        return true;
+      }
+      return false;
+    };
+
     const tryFunWithTheme = (enforceTheme: boolean): boolean => {
       const pick = pickBestForFun(
         remaining,
@@ -425,28 +493,26 @@ export function buildQueue(
       return false;
     };
 
-    if (plannedLane === 'useful') {
-      // 1. Primary goal + fallback across other goals (with theme-run limit)
-      if (!tryUsefulWithTheme(true)) {
-        // 2. Try the other lane (fun) with theme-run limit
-        if (!tryFunWithTheme(true)) {
-          // 3. Ignore theme-run limit on the slot's lane (useful), then other lane if useful is completely empty
-          if (!tryUsefulWithTheme(false)) {
-            tryFunWithTheme(false);
-          }
-        }
-      }
-    } else {
-      // Planned lane is 'fun'
-      // 1. Fun lane with theme-run limit
-      if (!tryFunWithTheme(true)) {
-        // 2. Other lane (useful across ranked goals) with theme-run limit
-        if (!tryUsefulWithTheme(true)) {
-          // 3. Ignore theme-run limit on the slot's lane (fun), then other lane if fun is completely empty
-          if (!tryFunWithTheme(false)) {
-            tryUsefulWithTheme(false);
-          }
-        }
+    const tryLane = (lane: QueueLane, enforceTheme: boolean): boolean => {
+      if (lane === 'useful') return tryUsefulWithTheme(enforceTheme);
+      if (lane === 'inspiring') return tryInspiringWithTheme(enforceTheme);
+      return tryFunWithTheme(enforceTheme);
+    };
+
+    const laneFallbackOrder: QueueLane[] =
+      plannedLane === 'useful'
+        ? ['useful', 'inspiring', 'fun']
+        : plannedLane === 'inspiring'
+        ? ['inspiring', 'useful', 'fun']
+        : ['fun', 'inspiring', 'useful'];
+
+    for (const lane of laneFallbackOrder) {
+      if (tryLane(lane, true)) break;
+    }
+
+    if (!chosen) {
+      for (const lane of laneFallbackOrder) {
+        if (tryLane(lane, false)) break;
       }
     }
 

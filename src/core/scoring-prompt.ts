@@ -65,6 +65,11 @@ export function buildScoringPrompt(
     '  - 3-4: Tangentially related or very weak connection',
     '  - 5-7: Solidly relevant and useful for the goal',
     '  - 8-10: Directly addresses the core of the goal with high value',
+    '- inspiring: An integer from 0 to 10 measuring awe, motivation, creative craftsmanship, intellectual depth, or perspective shifts:',
+    '  - 0-2: Routine, mundane, or purely transactional with no creative or inspiring spark',
+    '  - 3-5: Interesting ideas, thoughtful perspective, or mild creative polish',
+    '  - 6-8: Inspiring craftsmanship, motivating essay, or deep perspective shift',
+    '  - 9-10: Profoundly moving, breathtaking craft, or paradigm-shifting life motivation',
     '- fun: An integer from 0 to 10 measuring pure entertainment / enjoyment / relaxation value:',
     '  - 0-2: Dry lecture, purely utilitarian reference, or low entertainment',
     '  - 3-5: Moderately engaging informational content',
@@ -72,9 +77,10 @@ export function buildScoringPrompt(
     '  - 9-10: Purely fun, hilarious, or captivating leisure watch',
     '',
     'Calibration Examples:',
-    '- A deep-dive "Async Rust Tokio Internals" tutorial for a user with goals {"g_rust": "Rust backend", "g_jp": "Japanese"} -> {"id": "ex1", "theme": "rust", "relevance": {"g_rust": 9, "g_jp": 0}, "fun": 4}',
-    '- A comedy sketch or gaming highlight unrelated to goals -> {"id": "ex2", "theme": "comedy", "relevance": {"g_rust": 0, "g_jp": 0}, "fun": 9}',
-    '- A Japanese street food vlog in Tokyo -> {"id": "ex3", "theme": "japanese", "relevance": {"g_rust": 0, "g_jp": 7}, "fun": 8}',
+    '- A deep-dive "Async Rust Tokio Internals" tutorial for a user with goals {"g_rust": "Rust backend", "g_jp": "Japanese"} -> {"id": "ex1", "theme": "rust", "relevance": {"g_rust": 9, "g_jp": 0}, "inspiring": 4, "fun": 4}',
+    '- A comedy sketch or gaming highlight unrelated to goals -> {"id": "ex2", "theme": "comedy", "relevance": {"g_rust": 0, "g_jp": 0}, "inspiring": 1, "fun": 9}',
+    '- A Japanese street food vlog in Tokyo -> {"id": "ex3", "theme": "japanese", "relevance": {"g_rust": 0, "g_jp": 7}, "inspiring": 6, "fun": 8}',
+    '- A breathtaking documentary on woodworking and Japanese joinery craft -> {"id": "ex4", "theme": "craftsmanship", "relevance": {"g_rust": 0, "g_jp": 3}, "inspiring": 9, "fun": 6}',
   ].join('\n');
 
   const batchPayload = videos.map(toPromptVideoPayload);
@@ -86,7 +92,7 @@ export function buildScoringPrompt(
     vocabSection,
     '',
     'Required Output Schema per item:',
-    `{"id": "<video id>", "theme": "<lowercase theme>", "relevance": {${goals.map((g) => `"${g.id}": <0-10>`).join(', ')}}, "fun": <0-10>}`,
+    `{"id": "<video id>", "theme": "<lowercase theme>", "relevance": {${goals.map((g) => `"${g.id}": <0-10>`).join(', ')}}, "inspiring": <0-10>, "fun": <0-10>}`,
     '',
     'Videos Batch (JSON):',
     JSON.stringify(batchPayload),
@@ -208,6 +214,9 @@ export function validateScoringResponse(
     const normalizedTheme = rec.theme.trim().toLowerCase();
     if (normalizedTheme.length === 0) continue;
 
+    const inspiringVal = toValidScoreNumber(rec.inspiring);
+    if (inspiringVal === null) continue;
+
     const funVal = toValidScoreNumber(rec.fun);
     if (funVal === null) continue;
 
@@ -245,6 +254,7 @@ export function validateScoringResponse(
     validMap.set(id, {
       id,
       theme: normalizedTheme,
+      inspiring: inspiringVal,
       fun: funVal,
       relevance: validatedRel,
     });

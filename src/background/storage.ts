@@ -1,4 +1,6 @@
 import {
+  defaultGeminiSettings,
+  defaultOpenRouterSettings,
   defaultSettings,
   effectiveScore,
   Goal,
@@ -41,11 +43,16 @@ const KEYS = {
   RUNTIME_STATE: 'runtimeState',
 } as const;
 
-const LEGACY_REMOVED_MODELS = new Set([
+export const LEGACY_REMOVED_MODELS = new Set([
   'meta-llama/llama-3.3-70b-instruct:free',
   'google/gemma-3-27b-it:free',
   'qwen/qwen-2.5-72b-instruct:free',
   'mistralai/mistral-small-3.1-24b-instruct:free',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-1.5-flash-8b',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash',
 ]);
 
 export function getChromeStorageLocal(): StorageLike {
@@ -83,33 +90,53 @@ export class ScoreStore {
     const res = await this.storage.get(KEYS.SETTINGS);
     const saved = res[KEYS.SETTINGS] as Partial<Settings> | undefined;
 
+    const provider: ScoringProvider = saved?.provider ?? defaultSettings.provider;
+    const providerDefaults =
+      provider === 'gemini' ? defaultGeminiSettings : defaultOpenRouterSettings;
+
+    const isForeignForGemini = (m: string) =>
+      m.endsWith(':free') ||
+      m === 'openrouter/free' ||
+      /^(liquid|nvidia|openrouter|google\/|meta-llama\/|anthropic\/|mistralai\/)/i.test(m);
+    const isForeignForOpenRouter = (m: string) =>
+      /^gemini-/i.test(m);
+
+    const isForeign =
+      provider === 'gemini' ? isForeignForGemini : isForeignForOpenRouter;
+
     const primaryModel =
-      saved?.primaryModel && !LEGACY_REMOVED_MODELS.has(saved.primaryModel)
+      saved?.primaryModel &&
+      !LEGACY_REMOVED_MODELS.has(saved.primaryModel) &&
+      !isForeign(saved.primaryModel)
         ? saved.primaryModel
-        : defaultSettings.primaryModel;
+        : providerDefaults.primaryModel;
 
     const savedFallbacks = saved?.fallbackModels?.filter(
-      (m) => !LEGACY_REMOVED_MODELS.has(m)
+      (m) => !LEGACY_REMOVED_MODELS.has(m) && !isForeign(m)
     );
     const mergedFallbacks = Array.from(
       new Set([
         ...(savedFallbacks ?? []),
-        ...defaultSettings.fallbackModels,
+        ...providerDefaults.fallbackModels,
       ])
     );
     const fallbackModels =
       mergedFallbacks.length > 0
         ? mergedFallbacks
-        : [...defaultSettings.fallbackModels];
+        : [...providerDefaults.fallbackModels];
 
     const queuePriority = saved?.queuePriority ?? defaultSettings.queuePriority;
-    const provider: ScoringProvider = saved?.provider ?? defaultSettings.provider;
+    const inspiringThreshold =
+      typeof saved?.inspiringThreshold === 'number'
+        ? saved.inspiringThreshold
+        : defaultSettings.inspiringThreshold;
 
     return {
       ...defaultSettings,
       ...saved,
       provider,
       queuePriority,
+      inspiringThreshold,
       primaryModel,
       goals: saved?.goals ? [...saved.goals] : [...defaultSettings.goals],
       fallbackModels,
@@ -211,7 +238,12 @@ export class ScoreStore {
     const cache = await this.getRawScoreCache();
     const valid: Record<string, ScoreRecord> = {};
     for (const [id, entry] of Object.entries(cache)) {
-      if (entry && entry.goalsHash === currentHash && entry.score) {
+      if (
+        entry &&
+        entry.goalsHash === currentHash &&
+        entry.score &&
+        typeof entry.score.inspiring === 'number'
+      ) {
         valid[id] = entry.score;
       }
     }
@@ -266,7 +298,11 @@ export class ScoreStore {
 
     return videos.filter((v) => {
       const entry = cache[v.id];
-      if (entry && entry.goalsHash === currentHash) {
+      if (
+        entry &&
+        entry.goalsHash === currentHash &&
+        typeof entry.score?.inspiring === 'number'
+      ) {
         return false;
       }
       if (unscored[v.id] === currentHash) {
@@ -299,6 +335,7 @@ export class ScoreStore {
     if (
       !override ||
       (override.theme === undefined &&
+        override.inspiring === undefined &&
         override.fun === undefined &&
         (!override.relevance || Object.keys(override.relevance).length === 0))
     ) {

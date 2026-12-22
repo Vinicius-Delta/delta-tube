@@ -35,6 +35,7 @@ export function effectiveScore(
     return {
       id: score.id,
       theme: score.theme,
+      inspiring: score.inspiring,
       fun: score.fun,
       relevance: { ...score.relevance },
     };
@@ -54,6 +55,11 @@ export function effectiveScore(
       ? override.theme.trim().toLowerCase()
       : score.theme;
 
+  const inspiring =
+    typeof override.inspiring === 'number' && !Number.isNaN(override.inspiring)
+      ? override.inspiring
+      : score.inspiring;
+
   const fun =
     typeof override.fun === 'number' && !Number.isNaN(override.fun)
       ? override.fun
@@ -62,6 +68,7 @@ export function effectiveScore(
   return {
     id: score.id,
     theme,
+    inspiring,
     fun,
     relevance: mergedRelevance,
   };
@@ -69,7 +76,7 @@ export function effectiveScore(
 
 /**
  * Removes a deleted goal's relevance override from all video override records.
- * Other overrides (theme, fun, and relevance for remaining goals) are preserved.
+ * Other overrides (theme, inspiring, fun, and relevance for remaining goals) are preserved.
  * Empty override entries are pruned cleanly.
  */
 export function pruneOverridesForGoal(
@@ -82,6 +89,9 @@ export function pruneOverridesForGoal(
     const next: Override = {};
     if (override.theme !== undefined) {
       next.theme = override.theme;
+    }
+    if (override.inspiring !== undefined) {
+      next.inspiring = override.inspiring;
     }
     if (override.fun !== undefined) {
       next.fun = override.fun;
@@ -100,6 +110,7 @@ export function pruneOverridesForGoal(
 
     if (
       next.theme !== undefined ||
+      next.inspiring !== undefined ||
       next.fun !== undefined ||
       next.relevance !== undefined
     ) {

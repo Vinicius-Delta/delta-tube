@@ -1,5 +1,7 @@
 import {
   buildScoringPrompt,
+  defaultGeminiSettings,
+  defaultOpenRouterSettings,
   Goal,
   ScoreRecord,
   ScoringProvider,
@@ -63,6 +65,60 @@ export function sanitizeApiKey(rawKey: string): string {
   return k;
 }
 
+export function isModelCompatibleWithProvider(
+  model: string,
+  provider: ScoringProvider
+): boolean {
+  const m = model.trim();
+  if (!m) return false;
+  if (provider === 'gemini') {
+    // Discard OpenRouter free models, vendor-prefixed third-party models, etc.
+    if (m.endsWith(':free') || m === 'openrouter/free') return false;
+    if (
+      /^(liquid|nvidia|openrouter|google\/|meta-llama\/|anthropic\/|mistralai\/|qwen\/)/i.test(
+        m
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (provider === 'openrouter') {
+    // OpenRouter models should not be bare gemini- without vendor prefix
+    if (/^gemini-/i.test(m)) {
+      return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+export async function fetchGeminiAvailableModels(
+  apiKey: string,
+  fetchFn: FetchLike = fetch
+): Promise<string[]> {
+  const trimmed = sanitizeApiKey(apiKey);
+  if (!trimmed) return [];
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmed)}`;
+    const res = await fetchFn(url, { method: 'GET', credentials: 'omit' });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    if (!Array.isArray(data.models)) return [];
+    return data.models
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => (m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export class OpenRouterClient {
   private fetchFn: FetchLike;
   private customMinIntervalMs?: number;
@@ -74,6 +130,10 @@ export class OpenRouterClient {
     this.customMinIntervalMs = options.minIntervalMs;
     this.sleepFn =
       options.sleepFn ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  public getFetchFn(): FetchLike {
+    return this.fetchFn;
   }
 
   /**
@@ -326,10 +386,55 @@ export async function runScoringJob(params: {
   }
 
   const batchSize = params.batchSize ?? settings.batchSize ?? 20;
-  const models = [
+  const rawModels = [
     params.primaryModel ?? settings.primaryModel,
     ...(params.fallbackModels ?? settings.fallbackModels),
   ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+  let models = rawModels.filter((m) => isModelCompatibleWithProvider(m, provider));
+  if (models.length === 0) {
+    const fallbackList =
+      provider === 'gemini'
+        ? [defaultGeminiSettings.primaryModel, ...defaultGeminiSettings.fallbackModels]
+        : [
+            defaultOpenRouterSettings.primaryModel,
+            ...defaultOpenRouterSettings.fallbackModels,
+          ];
+    models = Array.from(new Set(fallbackList));
+  }
+
+  // When provider is Gemini, dynamically cross-reference live available models supporting generateContent
+  if (provider === 'gemini') {
+    const liveAvailable = await fetchGeminiAvailableModels(
+      apiKey,
+      client.getFetchFn()
+    );
+    if (liveAvailable.length > 0) {
+      const liveSet = new Set(liveAvailable);
+      const liveFiltered = models.filter((m) => liveSet.has(m));
+      if (liveFiltered.length > 0) {
+        models = liveFiltered;
+      } else {
+        const preferredOrder = [
+          'gemini-3.8-flash',
+          'gemini-3.5-flash-lite',
+          'gemini-3.6-flash',
+          'gemini-3.1-pro-preview',
+          'gemini-2.5-flash-lite',
+        ];
+        const selected: string[] = [];
+        for (const pref of preferredOrder) {
+          if (liveSet.has(pref)) selected.push(pref);
+        }
+        for (const live of liveAvailable) {
+          if (!selected.includes(live) && /flash|lite/i.test(live)) {
+            selected.push(live);
+          }
+        }
+        models = selected.length > 0 ? selected : liveAvailable.slice(0, 4);
+      }
+    }
+  }
 
   const pending = await store.getPendingVideos(videos, goals);
   const newlyScored: ScoreRecord[] = [];

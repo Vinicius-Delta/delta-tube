@@ -12,10 +12,11 @@ import {
 } from '../src/core';
 
 describe('2.1 defaultSettings', () => {
-  it('has expected defaults (mode Balanced, K 25, relevance threshold 5, fun threshold 6, batch size 20, pacing Moderate)', () => {
+  it('has expected defaults (mode Balanced, K 25, relevance threshold 5, inspiring threshold 6, fun threshold 6, batch size 20, pacing Moderate)', () => {
     expect(defaultSettings.mode).toBe('Balanced');
     expect(defaultSettings.k).toBe(25);
     expect(defaultSettings.relevanceThreshold).toBe(5);
+    expect(defaultSettings.inspiringThreshold).toBe(6);
     expect(defaultSettings.funThreshold).toBe(6);
     expect(defaultSettings.batchSize).toBe(20);
     expect(defaultSettings.pacing).toBe('Moderate');
@@ -60,6 +61,7 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
   const modelScore: ScoreRecord = {
     id: 'vid-1',
     theme: 'rust',
+    inspiring: 3,
     fun: 4,
     relevance: { g1: 8, g2: 2 },
   };
@@ -68,14 +70,16 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
     expect(effectiveScore(modelScore)).toEqual(modelScore);
   });
 
-  it('applies override precedence on fun, theme, and per-goal relevance ("Rescoring after goal edit")', () => {
+  it('applies override precedence on inspiring, fun, theme, and per-goal relevance ("Rescoring after goal edit")', () => {
     const override: Override = {
+      inspiring: 8,
       fun: 9,
       theme: '  Systems Programming ',
       relevance: { g2: 7 },
     };
 
     const merged = effectiveScore(modelScore, override);
+    expect(merged.inspiring).toBe(8);
     expect(merged.fun).toBe(9);
     expect(merged.theme).toBe('systems programming');
     expect(merged.relevance).toEqual({ g1: 8, g2: 7 });
@@ -84,10 +88,12 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
     const rescoredModel: ScoreRecord = {
       id: 'vid-1',
       theme: 'backend',
+      inspiring: 2,
       fun: 3,
       relevance: { g1: 6, g2: 1, g3: 5 },
     };
     const mergedAfterRescore = effectiveScore(rescoredModel, override);
+    expect(mergedAfterRescore.inspiring).toBe(8);
     expect(mergedAfterRescore.fun).toBe(9);
     expect(mergedAfterRescore.theme).toBe('systems programming');
     expect(mergedAfterRescore.relevance).toEqual({ g1: 6, g2: 7, g3: 5 });
@@ -95,6 +101,7 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
 
   it('reverts to model score when an override field is cleared', () => {
     const clearedFunOverride: Override = {
+      inspiring: undefined,
       fun: undefined,
       theme: undefined,
       relevance: {},
@@ -106,6 +113,7 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
   it('prunes only the deleted goal relevance override ("Goal deleted")', () => {
     const overrides: Record<string, Override> = {
       'vid-1': {
+        inspiring: 8,
         fun: 9,
         relevance: { g1: 10, g2: 7 },
       },
@@ -119,6 +127,7 @@ describe('2.3 effectiveScore and pruneOverridesForGoal', () => {
 
     const pruned = pruneOverridesForGoal(overrides, 'g2');
     expect(pruned['vid-1']).toEqual({
+      inspiring: 8,
       fun: 9,
       relevance: { g1: 10 },
     });

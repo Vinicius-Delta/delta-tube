@@ -1,12 +1,19 @@
 import { BackgroundOrchestrator } from './orchestrator';
+import { handleActionClick } from './action-launcher';
 
 const orchestrator = new BackgroundOrchestrator();
 
 if (typeof chrome !== 'undefined') {
   if (chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel
-      .setPanelBehavior({ openPanelOnActionClick: true })
-      .catch(() => {});
+      .setPanelBehavior({ openPanelOnActionClick: false })
+      .catch(() => { });
+  }
+
+  if (chrome.action?.onClicked) {
+    chrome.action.onClicked.addListener((tab) => {
+      void handleActionClick(tab);
+    });
   }
 
   chrome.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {

@@ -80,5 +80,25 @@ describe('project scaffolding and constraints', () => {
         }),
       ])
     );
+
+    // Verify all declared extension icons exist and have exact PNG IHDR pixel dimensions
+    const expectedSizes = ['16', '32', '48', '128'];
+    for (const sizeKey of expectedSizes) {
+      const expectedDim = Number(sizeKey);
+      const topIconRel = manifest.icons?.[sizeKey];
+      const actionIconRel = manifest.action?.default_icon?.[sizeKey];
+      expect(topIconRel).toBe(`icons/icon-${sizeKey}.png`);
+      expect(actionIconRel).toBe(`icons/icon-${sizeKey}.png`);
+
+      const iconPath = resolve(__dirname, '../public', topIconRel);
+      expect(existsSync(iconPath)).toBe(true);
+      const buf = readFileSync(iconPath);
+      // PNG signature (8 bytes) + IHDR length (4) + 'IHDR' (4) -> width (4B BE at offset 16), height (4B BE at offset 20)
+      expect(buf.subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+      );
+      expect(buf.readUInt32BE(16)).toBe(expectedDim);
+      expect(buf.readUInt32BE(20)).toBe(expectedDim);
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   MissingApiKeyError,
   ModelUnavailableError,
   RateLimitError,
+  isModelCompatibleWithProvider,
 } from '../src/background/openrouter';
 import { ScoreStore, StorageLike } from '../src/background/storage';
 import { Goal, Video, defaultSettings } from '../src/core';
@@ -189,7 +190,7 @@ describe('OpenRouterClient Google Gemini Compatibility', () => {
     await store.saveSettings({
       ...defaultSettings,
       provider: 'gemini',
-      primaryModel: 'gemini-2.5-flash',
+      primaryModel: 'gemini-3.8-flash',
       goals: [{ id: 'g1', name: 'Rust', description: 'Rust lang', weight: 1 }],
     });
 
@@ -206,14 +207,18 @@ describe('OpenRouterClient Google Gemini Compatibility', () => {
 
     let calledUrl = '';
     const mockFetch = vi.fn(async (url: string | URL | Request) => {
-      calledUrl = String(url);
+      const u = String(url);
+      if (u.includes('/models?key=')) {
+        return new Response(JSON.stringify({ models: [] }), { status: 200 });
+      }
+      calledUrl = u;
       return new Response(
         JSON.stringify({
           choices: [
             {
               message: {
                 content: JSON.stringify([
-                  { id: 'v1', theme: 'Rust', relevance: { g1: 9 }, fun: 6 },
+                  { id: 'v1', theme: 'Rust', relevance: { g1: 9 }, inspiring: 8, fun: 6 },
                 ]),
               },
             },
@@ -239,5 +244,99 @@ describe('OpenRouterClient Google Gemini Compatibility', () => {
     expect(result.newlyScored).toHaveLength(1);
     expect(result.newlyScored[0].id).toBe('v1');
     expect(result.newlyScored[0].relevance['g1']).toBe(9);
+  });
+
+  it('isModelCompatibleWithProvider correctly distinguishes Gemini and OpenRouter models', () => {
+    expect(isModelCompatibleWithProvider('liquid/lfm-2.5-2.6b:free', 'gemini')).toBe(false);
+    expect(isModelCompatibleWithProvider('openrouter/free', 'gemini')).toBe(false);
+    expect(isModelCompatibleWithProvider('nvidia/nemotron-3.5-lightning:free', 'gemini')).toBe(false);
+    expect(isModelCompatibleWithProvider('google/gemma-4-26b-a4b-it:free', 'gemini')).toBe(false);
+    expect(isModelCompatibleWithProvider('gemini-3.8-flash', 'gemini')).toBe(true);
+    expect(isModelCompatibleWithProvider('gemini-3.5-flash-lite', 'gemini')).toBe(true);
+
+    expect(isModelCompatibleWithProvider('gemini-3.8-flash', 'openrouter')).toBe(false);
+    expect(isModelCompatibleWithProvider('liquid/lfm-2.5-2.6b:free', 'openrouter')).toBe(true);
+    expect(isModelCompatibleWithProvider('google/gemini-2.5-flash', 'openrouter')).toBe(true);
+  });
+
+  it('runScoringJob filters foreign OpenRouter models out of Gemini scoring requests and uses live available models', async () => {
+    const store = new ScoreStore(createMockStorage());
+    await store.setGeminiApiKey('AIzaSyValidGeminiKey');
+    await store.saveSettings({
+      ...defaultSettings,
+      provider: 'gemini',
+      primaryModel: 'openrouter/free', // Foreign primary
+      fallbackModels: [
+        'liquid/lfm-2.5-2.6b:free', // Foreign fallback 1
+        'nvidia/nemotron-3.5-lightning:free', // Foreign fallback 2
+        'gemini-3.8-flash', // Valid Gemini fallback
+      ],
+      goals: [{ id: 'g1', name: 'Rust', description: 'Rust lang', weight: 1 }],
+    });
+
+    const videos: Video[] = [
+      {
+        id: 'v1',
+        title: 'Learn Rust Async',
+        channel: 'Tech',
+        durationSeconds: 300,
+        descriptionExcerpt: '',
+        position: 1,
+      },
+    ];
+
+    const queriedModels: string[] = [];
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/models?key=')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: 'models/gemini-3.8-flash',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-3.5-flash-lite',
+                supportedGenerationMethods: ['generateContent'],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      const parsedBody = JSON.parse(init?.body as string);
+      queriedModels.push(parsedBody.model);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify([
+                  { id: 'v1', theme: 'Rust', relevance: { g1: 9 }, inspiring: 8, fun: 6 },
+                ]),
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    });
+
+    const client = new OpenRouterClient({
+      fetchFn: mockFetch as unknown as typeof fetch,
+      minIntervalMs: 0,
+    });
+
+    const result = await runScoringJob({
+      videos,
+      goals: [{ id: 'g1', name: 'Rust', description: 'Rust lang', weight: 1 }],
+      store,
+      client,
+    });
+
+    expect(result.newlyScored).toHaveLength(1);
+    // Verified that foreign models ('liquid/...', 'nvidia/...', 'openrouter/free') were NOT queried
+    expect(queriedModels).toEqual(['gemini-3.8-flash']);
   });
 });

@@ -56,11 +56,24 @@ describe('8.1 - 8.3 Options page UI', () => {
       container.querySelector<HTMLInputElement>('#rel-threshold-input')?.value
     ).toBe('5');
     expect(
+      container.querySelector<HTMLInputElement>('#inspiring-threshold-input')?.value
+    ).toBe('6');
+    expect(
       container.querySelector<HTMLInputElement>('#fun-threshold-input')?.value
     ).toBe('6');
     expect(
       container.querySelector<HTMLSelectElement>('#pacing-select')?.value
     ).toBe('Moderate');
+
+    // Check updated mood mode descriptions
+    const modeOptionTexts = Array.from(
+      container.querySelectorAll<HTMLOptionElement>('#mode-select option')
+    ).map((o) => o.textContent);
+    expect(modeOptionTexts).toEqual([
+      'Focus (U U U I F — 60% useful, 20% inspiring)',
+      'Balanced (U U I F — 50% useful, 25% inspiring)',
+      'Chill (U I F F — 25% useful, 25% inspiring)',
+    ]);
 
     // Add a 3rd goal ("New goal defaults": two goals with equal weights + third -> all three shown at 33% each)
     container.querySelector<HTMLButtonElement>('#add-goal-btn')!.click();
@@ -69,7 +82,7 @@ describe('8.1 - 8.3 Options page UI', () => {
     );
     expect(badges).toEqual(['33% share', '33% share', '33% share']);
 
-    // Enter API key, switch mode to Chill, switch default priority to most_recent_published, then save
+    // Enter API key, switch mode to Chill, switch default priority to most_recent_published, change inspiring threshold to 7, then save
     const keyInput = container.querySelector<HTMLInputElement>('#api-key-input')!;
     keyInput.value = 'sk-or-v1-secretkey9876';
 
@@ -81,6 +94,9 @@ describe('8.1 - 8.3 Options page UI', () => {
     )!;
     prioritySelect.value = 'most_recent_published';
 
+    const inspiringInput = container.querySelector<HTMLInputElement>('#inspiring-threshold-input')!;
+    inspiringInput.value = '7';
+
     container.querySelector<HTMLButtonElement>('#save-options-btn')!.click();
     await new Promise((r) => setTimeout(r, 10));
 
@@ -89,6 +105,7 @@ describe('8.1 - 8.3 Options page UI', () => {
     expect(maskedDisplay.textContent).not.toContain('secretkey');
     expect(storedSettings.mode).toBe('Chill');
     expect(storedSettings.queuePriority).toBe('most_recent_published');
+    expect(storedSettings.inspiringThreshold).toBe(7);
     expect(storedSettings.goals).toHaveLength(3);
   });
 
@@ -373,7 +390,9 @@ describe('8.1 - 8.3 Options page UI', () => {
 
     // Verify auto-switched to gemini and displays auto-detect confirmation pill
     expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('gemini');
-    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-2.5-flash');
+    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-3.8-flash');
+    expect(container.querySelector<HTMLTextAreaElement>('#fallback-models-input')?.value).toContain('gemini-3.5-flash-lite');
+    expect(container.querySelector<HTMLTextAreaElement>('#fallback-models-input')?.value).not.toContain(':free');
     expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('Google Gemini');
     expect(container.querySelector('#provider-autodetect-pill')?.textContent).toContain('Auto-switched to Google Gemini');
 
@@ -390,6 +409,7 @@ describe('8.1 - 8.3 Options page UI', () => {
     // Verify auto-switched to openrouter
     expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('openrouter');
     expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('openrouter/free');
+    expect(container.querySelector<HTMLTextAreaElement>('#fallback-models-input')?.value).toContain('liquid/lfm-2.5-2.6b:free');
     expect(container.querySelector('#data-sharing-notice')?.textContent).toContain('OpenRouter');
 
     // Manually switch back to gemini via dropdown
@@ -398,7 +418,8 @@ describe('8.1 - 8.3 Options page UI', () => {
     selectEl.dispatchEvent(new Event('change'));
 
     expect(container.querySelector<HTMLSelectElement>('#provider-select')?.value).toBe('gemini');
-    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-2.5-flash');
+    expect(container.querySelector<HTMLInputElement>('#primary-model-input')?.value).toBe('gemini-3.8-flash');
+    expect(container.querySelector<HTMLTextAreaElement>('#fallback-models-input')?.value).not.toContain('liquid/lfm-2.5-2.6b:free');
   });
 });
 

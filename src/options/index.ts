@@ -13,6 +13,7 @@ import {
   Settings,
 } from '../core';
 import { maskApiKey } from '../background/orchestrator';
+import { isModelCompatibleWithProvider } from '../background/openrouter';
 
 export interface CopilotSendParams {
   message: string;
@@ -38,7 +39,7 @@ export interface OptionsControllerDeps {
   testApiKey?: (
     candidateKey?: string,
     provider?: ScoringProvider
-  ) => Promise<{ ok: boolean; error?: string; info?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; info?: string; availableModels?: string[] }>;
   sendCopilotMessage?: (
     params: CopilotSendParams
   ) => Promise<{ ok: boolean; data?: { reply: string; proposedGoals?: Goal[] }; error?: string }>;
@@ -391,11 +392,11 @@ export async function mountOptionsPage(
         <h2>3. Queue & Apply Parameters</h2>
         <div class="field-row">
           <label>
-            Mood Mode (Useful / Fun Rhythm)
+            Mood Mode (Useful / Inspiring / Fun Rhythm)
             <select id="mode-select">
-              <option value="Focus" ${draftSettings.mode === 'Focus' ? 'selected' : ''}>Focus (U U U F — 75% useful)</option>
-              <option value="Balanced" ${draftSettings.mode === 'Balanced' ? 'selected' : ''}>Balanced (U U F — 67% useful)</option>
-              <option value="Chill" ${draftSettings.mode === 'Chill' ? 'selected' : ''}>Chill (U F F — 33% useful)</option>
+              <option value="Focus" ${draftSettings.mode === 'Focus' ? 'selected' : ''}>Focus (U U U I F — 60% useful, 20% inspiring)</option>
+              <option value="Balanced" ${draftSettings.mode === 'Balanced' ? 'selected' : ''}>Balanced (U U I F — 50% useful, 25% inspiring)</option>
+              <option value="Chill" ${draftSettings.mode === 'Chill' ? 'selected' : ''}>Chill (U I F F — 25% useful, 25% inspiring)</option>
             </select>
           </label>
           <label>
@@ -416,6 +417,10 @@ export async function mountOptionsPage(
           <label>
             Relevance Threshold (0–10)
             <input type="number" id="rel-threshold-input" min="0" max="10" step="1" value="${draftSettings.relevanceThreshold}" />
+          </label>
+          <label>
+            Inspiring Threshold (0–10)
+            <input type="number" id="inspiring-threshold-input" min="0" max="10" step="1" value="${draftSettings.inspiringThreshold}" />
           </label>
           <label>
             Fun Threshold (0–10)
@@ -502,19 +507,31 @@ export async function mountOptionsPage(
           if (newProvider === 'gemini') {
             if (
               !draftSettings.primaryModel ||
-              draftSettings.primaryModel === defaultOpenRouterSettings.primaryModel
+              !isModelCompatibleWithProvider(draftSettings.primaryModel, 'gemini')
             ) {
               draftSettings.primaryModel = defaultGeminiSettings.primaryModel;
-              draftSettings.fallbackModels = [...defaultGeminiSettings.fallbackModels];
             }
+            const validFallbacks = draftSettings.fallbackModels.filter((m) =>
+              isModelCompatibleWithProvider(m, 'gemini')
+            );
+            draftSettings.fallbackModels =
+              validFallbacks.length > 0
+                ? validFallbacks
+                : [...defaultGeminiSettings.fallbackModels];
           } else if (newProvider === 'openrouter') {
             if (
               !draftSettings.primaryModel ||
-              draftSettings.primaryModel === defaultGeminiSettings.primaryModel
+              !isModelCompatibleWithProvider(draftSettings.primaryModel, 'openrouter')
             ) {
               draftSettings.primaryModel = defaultOpenRouterSettings.primaryModel;
-              draftSettings.fallbackModels = [...defaultOpenRouterSettings.fallbackModels];
             }
+            const validFallbacks = draftSettings.fallbackModels.filter((m) =>
+              isModelCompatibleWithProvider(m, 'openrouter')
+            );
+            draftSettings.fallbackModels =
+              validFallbacks.length > 0
+                ? validFallbacks
+                : [...defaultOpenRouterSettings.fallbackModels];
           }
           render();
         }
@@ -531,22 +548,34 @@ export async function mountOptionsPage(
           autoDetectedProviderNote = 'Auto-switched to Google Gemini';
           if (
             !draftSettings.primaryModel ||
-            draftSettings.primaryModel === defaultOpenRouterSettings.primaryModel
+            !isModelCompatibleWithProvider(draftSettings.primaryModel, 'gemini')
           ) {
             draftSettings.primaryModel = defaultGeminiSettings.primaryModel;
-            draftSettings.fallbackModels = [...defaultGeminiSettings.fallbackModels];
           }
+          const validFallbacks = draftSettings.fallbackModels.filter((m) =>
+            isModelCompatibleWithProvider(m, 'gemini')
+          );
+          draftSettings.fallbackModels =
+            validFallbacks.length > 0
+              ? validFallbacks
+              : [...defaultGeminiSettings.fallbackModels];
           render();
         } else if (trimmed.startsWith('sk-or-') && draftSettings.provider !== 'openrouter') {
           draftSettings.provider = 'openrouter';
           autoDetectedProviderNote = 'Auto-switched to OpenRouter';
           if (
             !draftSettings.primaryModel ||
-            draftSettings.primaryModel === defaultGeminiSettings.primaryModel
+            !isModelCompatibleWithProvider(draftSettings.primaryModel, 'openrouter')
           ) {
             draftSettings.primaryModel = defaultOpenRouterSettings.primaryModel;
-            draftSettings.fallbackModels = [...defaultOpenRouterSettings.fallbackModels];
           }
+          const validFallbacks = draftSettings.fallbackModels.filter((m) =>
+            isModelCompatibleWithProvider(m, 'openrouter')
+          );
+          draftSettings.fallbackModels =
+            validFallbacks.length > 0
+              ? validFallbacks
+              : [...defaultOpenRouterSettings.fallbackModels];
           render();
         }
       });
@@ -576,6 +605,7 @@ export async function mountOptionsPage(
     const priorityEl = container.querySelector<HTMLSelectElement>('#priority-select');
     const kEl = container.querySelector<HTMLInputElement>('#k-input');
     const relEl = container.querySelector<HTMLInputElement>('#rel-threshold-input');
+    const inspiringEl = container.querySelector<HTMLInputElement>('#inspiring-threshold-input');
     const funEl = container.querySelector<HTMLInputElement>('#fun-threshold-input');
     const pacingEl = container.querySelector<HTMLSelectElement>('#pacing-select');
 
@@ -591,6 +621,7 @@ export async function mountOptionsPage(
     if (priorityEl) draftSettings.queuePriority = priorityEl.value as QueuePriority;
     if (kEl) draftSettings.k = Math.max(1, parseInt(kEl.value, 10) || 25);
     if (relEl) draftSettings.relevanceThreshold = Number(relEl.value);
+    if (inspiringEl) draftSettings.inspiringThreshold = Number(inspiringEl.value);
     if (funEl) draftSettings.funThreshold = Number(funEl.value);
     if (pacingEl) draftSettings.pacing = pacingEl.value as ApplyPacing;
   };
@@ -770,6 +801,24 @@ export async function mountOptionsPage(
       if (res.ok) {
         keyTestError = false;
         keyTestMessage = `Key verified with ${providerLabel}! ${res.info ?? ''}`;
+        if (
+          draftSettings.provider === 'gemini' &&
+          Array.isArray(res.availableModels) &&
+          res.availableModels.length > 0
+        ) {
+          const avail = res.availableModels;
+          if (!avail.includes(draftSettings.primaryModel)) {
+            draftSettings.primaryModel = avail[0];
+          }
+          const validFallbacks = draftSettings.fallbackModels.filter((m) =>
+            avail.includes(m)
+          );
+          if (validFallbacks.length === 0) {
+            draftSettings.fallbackModels = avail.slice(1, 4);
+          } else {
+            draftSettings.fallbackModels = validFallbacks;
+          }
+        }
       } else {
         keyTestError = true;
         keyTestMessage = res.error ?? 'Key verification failed.';

@@ -71,6 +71,7 @@ describe('10.1 Default model selection benchmark on 20-video sample', () => {
             g_jp: isJp ? 8 : 0,
             g_fitness: isFit ? 8 : 0,
           },
+          inspiring: isJunk ? 1 : 5,
           fun: isFun ? 9 : isJunk ? 1 : 5,
         };
       });
@@ -185,13 +186,14 @@ describe('11.1 End-to-end integration check on 120-video Watch Later list', () =
         }
         if (num % 4 === 0 && goalMatches[0]) rel[goalMatches[0]] = 8 + (bIdx % 3);
         if (num % 4 === 1 && goalMatches[1]) rel[goalMatches[1]] = 8 + (bIdx % 3);
-        if (num % 4 === 2 && goalMatches[2]) rel[goalMatches[2]] = 8 + (bIdx % 3);
 
-        const fun = num % 4 === 3 ? 9 : 4;
+        const inspiring = num % 4 === 2 ? 8 + (bIdx % 3) : 2;
+        const fun = num % 4 === 3 ? 9 : 2;
         return {
           id: v.id,
           theme,
           relevance: rel,
+          inspiring,
           fun,
         };
       });
@@ -249,10 +251,12 @@ describe('11.1 End-to-end integration check on 120-video Watch Later list', () =
     expect(state1.pendingCount).toBe(0);
     expect(state1.preview?.queue).toHaveLength(25);
 
-    // 3. Verify theme-run rule (max 3 consecutive, max 60m) and Balanced rhythm (U, U, F)
+    // 3. Verify theme-run rule (max 3 consecutive, max 60m) and Balanced rhythm (U, U, I, F)
     const q1 = state1.preview!.queue;
     for (let i = 0; i < q1.length; i++) {
-      const expectedLane = i % 3 === 2 ? 'fun' : 'useful';
+      const mod = i % 4;
+      const expectedLane =
+        mod === 2 ? 'inspiring' : mod === 3 ? 'fun' : 'useful';
       expect(q1[i].lane).toBe(expectedLane);
     }
     let consecutiveSameTheme = 1;

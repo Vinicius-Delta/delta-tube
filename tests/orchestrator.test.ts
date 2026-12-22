@@ -58,8 +58,8 @@ describe('7.1 Background orchestrator message handlers', () => {
             {
               message: {
                 content: JSON.stringify([
-                  { id: 'v1', theme: 'rust', relevance: { g1: 8 }, fun: 3 },
-                  { id: 'v2', theme: 'comedy', relevance: { g1: 1 }, fun: 4 },
+                  { id: 'v1', theme: 'rust', relevance: { g1: 8 }, inspiring: 2, fun: 3 },
+                  { id: 'v2', theme: 'comedy', relevance: { g1: 1 }, inspiring: 2, fun: 4 },
                 ]),
               },
             },
@@ -284,8 +284,8 @@ describe('7.1 Background orchestrator message handlers', () => {
     // Save valid scores (v_old_high: 10, v_new_high: 9)
     await store.saveScores(
       [
-        { id: 'v_old_high', theme: 't', relevance: { g1: 10 }, fun: 2 },
-        { id: 'v_new_high', theme: 't', relevance: { g1: 9 }, fun: 2 },
+        { id: 'v_old_high', theme: 't', relevance: { g1: 10 }, inspiring: 2, fun: 2 },
+        { id: 'v_new_high', theme: 't', relevance: { g1: 9 }, inspiring: 2, fun: 2 },
       ],
       [{ id: 'g1', name: 'Rust', description: 'Rust', weight: 1 }]
     );

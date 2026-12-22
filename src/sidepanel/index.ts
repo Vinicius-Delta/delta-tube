@@ -302,9 +302,9 @@ export async function mountSidePanel(
             <label class="preview-control">
               <span class="control-label">Mood</span>
               <select id="preview-mode-select" class="preview-select">
-                <option value="Focus" ${state.settings.mode === 'Focus' ? 'selected' : ''}>Focus · 3 Learn : 1 Fun</option>
-                <option value="Balanced" ${state.settings.mode === 'Balanced' ? 'selected' : ''}>Balanced · 2 Learn : 1 Fun</option>
-                <option value="Chill" ${state.settings.mode === 'Chill' ? 'selected' : ''}>Chill · 1 Learn : 2 Fun</option>
+                <option value="Focus" ${state.settings.mode === 'Focus' ? 'selected' : ''}>Focus · 3 Learn : 1 Inspiring : 1 Fun</option>
+                <option value="Balanced" ${state.settings.mode === 'Balanced' ? 'selected' : ''}>Balanced · 2 Learn : 1 Inspiring : 1 Fun</option>
+                <option value="Chill" ${state.settings.mode === 'Chill' ? 'selected' : ''}>Chill · 1 Learn : 1 Inspiring : 2 Fun</option>
               </select>
             </label>
           </div>
@@ -419,14 +419,18 @@ export async function mountSidePanel(
             const hasOverride = Boolean(
               ov &&
               (ov.theme !== undefined ||
+                ov.inspiring !== undefined ||
                 ov.fun !== undefined ||
                 (ov.relevance && Object.keys(ov.relevance).length > 0))
             );
             const laneLabel =
               item.lane === 'useful'
                 ? `Useful: ${goalNameMap.get(item.goalId ?? '') ?? item.goalId ?? ''}`
+                : item.lane === 'inspiring'
+                ? 'Inspiring'
                 : 'Fun';
 
+            const inspiringSummary = `Inspiring:${eff.inspiring}${ov?.inspiring !== undefined ? '*' : ''}`;
             const funSummary = `Fun:${eff.fun}${ov?.fun !== undefined ? '*' : ''}`;
             const themeOverridden = ov?.theme !== undefined;
             const isEditing = editingVideoId === vid.id;
@@ -435,6 +439,8 @@ export async function mountSidePanel(
             const cardGoalColor =
               item.lane === 'useful' && item.goalId
                 ? goalColorMap.get(item.goalId) ?? '#22c55e'
+                : item.lane === 'inspiring'
+                ? '#38bdf8'
                 : '#c084fc';
             const delta = rankDeltas.get(vid.id);
             const staggerMs = Math.min(idx * 22, 160);
@@ -485,7 +491,7 @@ export async function mountSidePanel(
                         </div>
 
                         <div class="queue-card-badges-row">
-                          <span class="lane-badge ${item.lane === 'useful' ? 'lane-useful' : 'lane-fun'}">${escapeHtml(laneLabel)}</span>
+                          <span class="lane-badge ${item.lane === 'useful' ? 'lane-useful' : item.lane === 'inspiring' ? 'lane-inspiring' : 'lane-fun'}">${escapeHtml(laneLabel)}</span>
                           <span class="theme-pill" title="Theme">${escapeHtml(eff.theme)}</span>
                           ${deltaBadgeHtml}
                           ${themeOverridden ? `<span class="manual-marker" title="Manually overridden">theme*</span>` : ''}
@@ -501,6 +507,7 @@ export async function mountSidePanel(
                           ${hasOverride ? `<span class="manual-marker">custom</span>` : ''}
                         </div>
                         <div class="drawer-summary-right">
+                          <span class="stat-pill drawer-pill-inspiring">${escapeHtml(inspiringSummary)}</span>
                           <span class="stat-pill drawer-pill-fun">${escapeHtml(funSummary)}</span>
                           <svg class="drawer-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="6 9 12 15 18 9"></polyline>
@@ -513,6 +520,10 @@ export async function mountSidePanel(
                 ? renderOverrideEditor(vid, eff, ov, state.settings.goals)
                 : `
                             <div class="drawer-scores-breakdown">
+                              <div class="drawer-breakdown-row">
+                                <span class="drawer-label">Inspiring Score</span>
+                                <span class="drawer-value"><strong>${eff.inspiring}</strong> / 10 ${ov?.inspiring !== undefined ? '<span class="manual-marker">manual</span>' : ''}</span>
+                              </div>
                               <div class="drawer-breakdown-row">
                                 <span class="drawer-label">Fun Score</span>
                                 <span class="drawer-value"><strong>${eff.fun}</strong> / 10 ${ov?.fun !== undefined ? '<span class="manual-marker">manual</span>' : ''}</span>
@@ -609,6 +620,10 @@ export async function mountSidePanel(
           </label>
           <div class="override-scores-grid">
             <label class="override-field">
+              <span class="override-label">Inspiring (0–10)</span>
+              <input type="number" min="0" max="10" step="1" class="ov-inspiring-input" value="${eff.inspiring}" />
+            </label>
+            <label class="override-field">
               <span class="override-label">Fun (0–10)</span>
               <input type="number" min="0" max="10" step="1" class="ov-fun-input" value="${eff.fun}" />
             </label>
@@ -664,7 +679,7 @@ export async function mountSidePanel(
                 <div class="other-scored-row" data-other-video-id="${v.id}">
                   <div class="other-scored-info">
                     <strong>${escapeHtml(v.title)}</strong>
-                    <span class="other-scored-meta">(${escapeHtml(eff.theme)} · Fun:${eff.fun})</span>
+                    <span class="other-scored-meta">(${escapeHtml(eff.theme)} · Inspiring:${eff.inspiring} · Fun:${eff.fun})</span>
                     ${ov ? `<span class="manual-marker">overridden</span>` : ''}
                   </div>
                   <div class="other-scored-actions">
@@ -808,6 +823,9 @@ export async function mountSidePanel(
             .querySelector<HTMLInputElement>('.ov-theme-input')
             ?.value.trim()
             .toLowerCase();
+          const inspiringVal = Number(
+            editor.querySelector<HTMLInputElement>('.ov-inspiring-input')?.value
+          );
           const funVal = Number(
             editor.querySelector<HTMLInputElement>('.ov-fun-input')?.value
           );
@@ -815,6 +833,9 @@ export async function mountSidePanel(
           const override: Override = {};
           if (themeVal && themeVal !== modelScore?.theme) {
             override.theme = themeVal;
+          }
+          if (!Number.isNaN(inspiringVal) && inspiringVal !== modelScore?.inspiring) {
+            override.inspiring = inspiringVal;
           }
           if (!Number.isNaN(funVal) && funVal !== modelScore?.fun) {
             override.fun = funVal;

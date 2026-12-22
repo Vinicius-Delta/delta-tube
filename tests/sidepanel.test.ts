@@ -111,9 +111,9 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
             {
               message: {
                 content: JSON.stringify([
-                  { id: 'v1', theme: 'rust', relevance: { g1: 9 }, fun: 4 },
-                  { id: 'v2', theme: 'comedy', relevance: { g1: 1 }, fun: 4 },
-                  { id: 'v3', theme: 'misc', relevance: { g1: 1 }, fun: 1 },
+                  { id: 'v1', theme: 'rust', relevance: { g1: 9 }, inspiring: 2, fun: 4 },
+                  { id: 'v2', theme: 'comedy', relevance: { g1: 1 }, inspiring: 2, fun: 4 },
+                  { id: 'v3', theme: 'misc', relevance: { g1: 1 }, inspiring: 1, fun: 1 },
                 ]),
               },
             },
@@ -231,9 +231,9 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
       container.querySelectorAll<HTMLOptionElement>('#preview-mode-select option')
     ).map((o) => o.textContent);
     expect(modeOptionTexts).toEqual([
-      'Focus · 3 Learn : 1 Fun',
-      'Balanced · 2 Learn : 1 Fun',
-      'Chill · 1 Learn : 2 Fun',
+      'Focus · 3 Learn : 1 Inspiring : 1 Fun',
+      'Balanced · 2 Learn : 1 Inspiring : 1 Fun',
+      'Chill · 1 Learn : 1 Inspiring : 2 Fun',
     ]);
 
     // Plain user terminology for low-relevance candidates without math jargon
@@ -394,7 +394,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     ];
     await store.saveVideos(videosWithMeta);
     await store.saveScores(
-      [{ id: 'v1', theme: 'rust', relevance: { g1: 9 }, fun: 5 }],
+      [{ id: 'v1', theme: 'rust', relevance: { g1: 9 }, inspiring: 2, fun: 5 }],
       [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }]
     );
 
@@ -479,7 +479,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     ];
     await store.saveVideos(videosWithMeta);
     await store.saveScores(
-      [{ id: 'dQw4w9WgXcQ', theme: 'concurrency', relevance: { g1: 9 }, fun: 6 }],
+      [{ id: 'dQw4w9WgXcQ', theme: 'concurrency', relevance: { g1: 9 }, inspiring: 3, fun: 6 }],
       [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }]
     );
 
@@ -535,6 +535,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
     const drawerSummary = drawer?.querySelector('summary.queue-drawer-summary');
     expect(drawerSummary).not.toBeNull();
     expect(drawerSummary?.textContent).toContain('Scores & Overrides');
+    expect(drawerSummary?.textContent).toContain('Inspiring:3');
     expect(drawerSummary?.textContent).toContain('Fun:6');
 
     // 6. Goal allocation bar is visible while unbordered breakdown is hidden, and session runtime pill is shown
@@ -580,12 +581,84 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
 
     // Drawer body contains score breakdown and Edit Scores button
     const drawerBody = drawer?.querySelector('.queue-drawer-body');
+    expect(drawerBody?.textContent).toContain('Inspiring Score');
     expect(drawerBody?.textContent).toContain('Fun Score');
     expect(drawerBody?.textContent).toContain('Goal Relevance');
     expect(drawerBody?.querySelector('.edit-override-btn')).not.toBeNull();
   });
-});
 
+  it('renders Inspiring lane badge and supports editing Inspiring score via override drawer', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({
+      ...defaultSettings,
+      mode: 'Chill', // U I F F
+      goals: [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }],
+    });
+
+    const videos: Video[] = [
+      { id: 'v_learn', title: 'Rust Basics', channel: 'C1', durationSeconds: 600, descriptionExcerpt: '', position: 1 },
+      { id: 'v_insp', title: 'Art of Woodworking', channel: 'C2', durationSeconds: 600, descriptionExcerpt: '', position: 2 },
+    ];
+    await store.saveVideos(videos);
+    await store.saveScores(
+      [
+        { id: 'v_learn', theme: 'rust', relevance: { g1: 9 }, inspiring: 2, fun: 2 },
+        { id: 'v_insp', theme: 'craft', relevance: { g1: 1 }, inspiring: 8, fun: 2 },
+      ],
+      [{ id: 'g1', name: 'Rust', description: 'Learn Rust', weight: 1 }]
+    );
+
+    const orchestrator = new BackgroundOrchestrator(store);
+
+    await mountSidePanel(container, {
+      getState: () => orchestrator.getStatusAndPreview(),
+      readList: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      scorePending: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      changeMode: async (mode) => {
+        const r = await orchestrator.handleMessage({ type: 'BUILD_PREVIEW', mode });
+        return r.state as any;
+      },
+      saveOverride: async (videoId, override) => {
+        const r = await orchestrator.handleMessage({ type: 'SAVE_OVERRIDE', videoId, override });
+        return r.state as any;
+      },
+      clearOverride: async (videoId) => {
+        const r = await orchestrator.handleMessage({ type: 'CLEAR_OVERRIDE', videoId });
+        return r.state as any;
+      },
+      applyQueue: async () => ({ ok: true, state: await orchestrator.getStatusAndPreview() }),
+      cancelApply: async () => {},
+      openOptions: () => {},
+    });
+
+    // v_insp is in the inspiring slot (Chill slot 2) and gets the 'lane-inspiring' badge
+    const inspCard = container.querySelector('.queue-card[data-video-id="v_insp"]');
+    expect(inspCard).not.toBeNull();
+    const laneBadge = inspCard?.querySelector('.lane-badge');
+    expect(laneBadge?.classList.contains('lane-inspiring')).toBe(true);
+    expect(laneBadge?.textContent).toBe('Inspiring');
+
+    // Click Edit Scores on v_insp
+    const editBtn = inspCard?.querySelector<HTMLButtonElement>('.edit-override-btn')!;
+    editBtn.click();
+
+    // Verify Inspiring (0-10) input exists and edit it
+    const inspInput = container.querySelector<HTMLInputElement>('.ov-inspiring-input');
+    expect(inspInput).not.toBeNull();
+    expect(inspInput?.value).toBe('8');
+
+    inspInput!.value = '10';
+    container.querySelector<HTMLButtonElement>('.save-override-btn[data-video-id="v_insp"]')!.click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    const updatedCard = container.querySelector('.queue-card[data-video-id="v_insp"]');
+    expect(updatedCard?.textContent).toContain('Inspiring:10*');
+    expect(updatedCard?.textContent).toContain('overridden');
+  });
+});
 
 describe('formatApplySummary: honest apply results', () => {
   const base = { cancelled: false, skippedVideoIds: [] as string[], failedVideoIds: [] as string[] };
