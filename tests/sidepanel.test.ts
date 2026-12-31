@@ -52,6 +52,58 @@ const sampleVideos: Video[] = [
   },
 ];
 
+describe('Export list as JSON', () => {
+  it('is disabled with no list, then downloads videos, scores and goals without API keys', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    const store = new ScoreStore(createMockStorage());
+    await store.setApiKey('sk-or-v1-secret-test-key-123456');
+    await store.saveSettings({
+      ...defaultSettings,
+      goals: [{ id: 'g1', name: 'Rust', description: 'Systems', weight: 1 }],
+    });
+    const orchestrator = new BackgroundOrchestrator(store);
+    const downloadFile = vi.fn();
+    const getState = () => orchestrator.getStatusAndPreview();
+
+    const controller = await mountSidePanel(container, {
+      getState,
+      readList: async () => ({ ok: true, state: await getState() }),
+      scorePending: async () => ({ ok: true, state: await getState() }),
+      changeMode: getState,
+      saveOverride: getState,
+      clearOverride: getState,
+      applyQueue: async () => ({ ok: true, state: await getState() }),
+      cancelApply: async () => { },
+      openOptions: () => { },
+      downloadFile,
+    });
+
+    const button = () =>
+      container.querySelector<HTMLButtonElement>('#export-list-btn')!;
+    expect(button().disabled).toBe(true);
+
+    await store.saveVideos(sampleVideos);
+    await store.saveScores(
+      [{ id: 'v1', theme: 'rust', relevance: { g1: 9 }, inspiring: 5, fun: 2 }],
+      (await store.getSettings()).goals
+    );
+    await controller.refreshState();
+    button().click();
+
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+    const [fileName, json] = downloadFile.mock.calls[0];
+    expect(fileName).toMatch(/^deltatube-watch-later-\d{4}-\d{2}-\d{2}\.json$/);
+    const data = JSON.parse(json);
+    expect(data.videos.map((v: { id: string }) => v.id)).toEqual(['v1', 'v2', 'v3']);
+    expect(data.videos[0].score.relevance).toEqual({ g1: 9 });
+    expect(data.videos[1].score).toBeNull();
+    expect(data.goals[0].name).toBe('Rust');
+    expect(json).not.toContain('sk-or');
+  });
+});
+
 describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit apply', () => {
   it('shows "No goals configured" prompt when goals are empty, and "Rate limit stop" banner with resume action when rate-limited', async () => {
     const container = document.createElement('div');

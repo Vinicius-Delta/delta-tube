@@ -82,7 +82,9 @@ Open the **Options** page to configure:
 6. **Apply Queue to Watch Later:**
    - Reviewing or closing the preview leaves your Watch Later playlist untouched.
    - When ready, click **Apply to Watch Later** and confirm. DeltaTube moves the top $K$ queued videos to the top of Watch Later in reverse order (from position $K$ up to position $1$), displaying a live progress bar and a **Cancel** button (which stops cleanly after the current move).
-7. **Cleanup Candidates:**
+7. **Export the list:**
+   - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
+8. **Cleanup Candidates:**
    - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Cleanup Candidates** section at the bottom of the Side Panel with direct links so you can review or remove them.
 
 

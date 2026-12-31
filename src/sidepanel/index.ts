@@ -1,6 +1,7 @@
 import { MoodMode, Override, QueuePriority, ScoreRecord, Video } from '../core';
 import { PrioritizerStatus } from '../background/orchestrator';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
+import { buildListExport, downloadJsonFile, listExportFileName } from './export';
 
 export interface SidePanelDeps {
   getState: () => Promise<PrioritizerStatus>;
@@ -19,6 +20,7 @@ export interface SidePanelDeps {
   }>;
   cancelApply: () => Promise<void>;
   openOptions: () => void;
+  downloadFile?: (fileName: string, json: string) => void;
   saveAndTestApiKey?: (
     apiKey: string
   ) => Promise<{
@@ -172,7 +174,16 @@ export async function mountSidePanel(
           </svg>
           DeltaTube Prioritizer
         </span>
-        <button type="button" class="secondary" id="open-options-btn">Options</button>
+        <div class="header-actions">
+          <button type="button" class="secondary icon-btn" id="export-list-btn" aria-label="Export list as JSON" ${totalVideos === 0 ? 'disabled' : ''}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v11"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <path d="M5 20h14"></path>
+            </svg>
+          </button>
+          <button type="button" class="secondary" id="open-options-btn">Options</button>
+        </div>
       </h1>
 
       <!-- 9.1 Scoring Status & Prompts -->
@@ -703,6 +714,13 @@ export async function mountSidePanel(
   };
 
   const attachHandlers = () => {
+    container
+      .querySelector('#export-list-btn')
+      ?.addEventListener('click', () => {
+        const now = new Date();
+        const json = JSON.stringify(buildListExport(state, now), null, 2);
+        (deps.downloadFile ?? downloadJsonFile)(listExportFileName(now), json);
+      });
     container
       .querySelector('#open-options-btn')
       ?.addEventListener('click', () => deps.openOptions());
