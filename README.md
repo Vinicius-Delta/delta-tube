@@ -12,7 +12,7 @@ DeltaTube is a Chrome (Manifest V3) extension that turns a large, chronologicall
 ## 1. Installation (Build & Load Unpacked)
 
 ### Prerequisites
-- Node.js 20+ and npm
+- Node.js 22.22.2+, 24.15+ or 26+, and npm
 - Google Chrome
 
 ### Build from source

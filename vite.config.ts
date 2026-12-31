@@ -8,12 +8,12 @@ export default defineConfig({
     modulePreload: false,
     rollupOptions: {
       input: {
-        background: resolve(__dirname, 'src/background/index.ts'),
-        content: resolve(__dirname, 'src/content/index.ts'),
-        mainWorldHelper: resolve(__dirname, 'src/content/main-world-helper.ts'),
-        sidepanel: resolve(__dirname, 'src/sidepanel/index.html'),
-        options: resolve(__dirname, 'src/options/index.html'),
-        map: resolve(__dirname, 'src/map/index.html'),
+        background: resolve(import.meta.dirname, 'src/background/index.ts'),
+        content: resolve(import.meta.dirname, 'src/content/index.ts'),
+        mainWorldHelper: resolve(import.meta.dirname, 'src/content/main-world-helper.ts'),
+        sidepanel: resolve(import.meta.dirname, 'src/sidepanel/index.html'),
+        options: resolve(import.meta.dirname, 'src/options/index.html'),
+        map: resolve(import.meta.dirname, 'src/map/index.html'),
       },
       output: {
         entryFileNames: (chunkInfo) => {
