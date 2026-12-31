@@ -58,6 +58,7 @@ Open the **Options** page to configure:
 ## 4. Privacy & Data-Sharing Note
 
 - When scoring videos, DeltaTube sends **only** video IDs, titles, channel names, duration, short description excerpts (when available), and your goal descriptions to **OpenRouter** and the selected model providers, which may log prompts according to their policies.
+- When you build the map, the title, channel name and short description of each video are sent to the embedding model of the provider set in Options (OpenRouter or Google Gemini). Thumbnails on the map are loaded from `i.ytimg.com`.
 - Your OpenRouter API key is kept strictly inside the extension's background service worker and `chrome.storage.local` — it never enters the `youtube.com` page context.
 - No analytics, telemetry, or external servers other than OpenRouter are contacted.
 
@@ -84,7 +85,11 @@ Open the **Options** page to configure:
    - When ready, click **Apply to Watch Later** and confirm. DeltaTube moves the top $K$ queued videos to the top of Watch Later in reverse order (from position $K$ up to position $1$), displaying a live progress bar and a **Cancel** button (which stops cleanly after the current move).
 7. **Export the list:**
    - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
-8. **Cleanup Candidates:**
+8. **Map:**
+   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding (Gemini `gemini-embedding-001`, or the free `nvidia/nemotron-3.5-embed-1b` on OpenRouter, following the provider set in Options). Vectors are cached, so later only new videos are sent.
+   - Islands and positions come from the embeddings only. Each island is named after its most common theme, and dot colours follow the lane scores.
+   - Click a video to open it, or an island to see its thumbnails and closest videos.
+9. **Cleanup Candidates:**
    - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Cleanup Candidates** section at the bottom of the Side Panel with direct links so you can review or remove them.
 
 

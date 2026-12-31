@@ -20,6 +20,7 @@ export interface SidePanelDeps {
   }>;
   cancelApply: () => Promise<void>;
   openOptions: () => void;
+  openMap?: () => void;
   downloadFile?: (fileName: string, json: string) => void;
   saveAndTestApiKey?: (
     apiKey: string
@@ -175,6 +176,14 @@ export async function mountSidePanel(
           DeltaTube Prioritizer
         </span>
         <div class="header-actions">
+          <button type="button" class="secondary icon-btn" id="open-map-btn" aria-label="Open map" title="Open map">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="6" cy="7" r="2.5"></circle>
+              <circle cx="18" cy="6" r="2.5"></circle>
+              <circle cx="13" cy="17" r="2.5"></circle>
+              <path d="M8.4 7 15.6 6.2M7.5 9.2l4.3 5.6M16.8 8.2l-2.7 6.5"></path>
+            </svg>
+          </button>
           <button type="button" class="secondary icon-btn" id="export-list-btn" aria-label="Export list as JSON" ${totalVideos === 0 ? 'disabled' : ''}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 4v11"></path>
@@ -722,6 +731,9 @@ export async function mountSidePanel(
         (deps.downloadFile ?? downloadJsonFile)(listExportFileName(now), json);
       });
     container
+      .querySelector('#open-map-btn')
+      ?.addEventListener('click', () => deps.openMap?.());
+    container
       .querySelector('#open-options-btn')
       ?.addEventListener('click', () => deps.openOptions());
     container
@@ -1113,6 +1125,9 @@ if (typeof document !== 'undefined') {
         },
         openOptions() {
           chrome.runtime.openOptionsPage?.();
+        },
+        openMap() {
+          void chrome.tabs.create({ url: chrome.runtime.getURL('src/map/index.html') });
         },
         async saveAndTestApiKey(apiKey) {
           return chrome.runtime.sendMessage({

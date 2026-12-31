@@ -13,6 +13,7 @@ export default defineConfig({
         mainWorldHelper: resolve(__dirname, 'src/content/main-world-helper.ts'),
         sidepanel: resolve(__dirname, 'src/sidepanel/index.html'),
         options: resolve(__dirname, 'src/options/index.html'),
+        map: resolve(__dirname, 'src/map/index.html'),
       },
       output: {
         entryFileNames: (chunkInfo) => {

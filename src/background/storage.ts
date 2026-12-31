@@ -13,6 +13,7 @@ import {
   Video,
 } from '../core';
 import { sanitizeApiKey } from './openrouter';
+import type { EmbeddingCache } from './embeddings';
 
 export interface CachedScoreEntry {
   score: ScoreRecord;
@@ -41,6 +42,7 @@ const KEYS = {
   GEMINI_API_KEY: 'geminiApiKey',
   VIDEOS: 'lastReadVideos',
   RUNTIME_STATE: 'runtimeState',
+  EMBEDDINGS: 'embeddingCache',
 } as const;
 
 export const LEGACY_REMOVED_MODELS = new Set([
@@ -72,6 +74,15 @@ export class ScoreStore {
 
   async saveVideos(videos: Video[]): Promise<void> {
     await this.storage.set({ [KEYS.VIDEOS]: videos });
+  }
+
+  async getEmbeddingCache(): Promise<EmbeddingCache | null> {
+    const res = await this.storage.get(KEYS.EMBEDDINGS);
+    return (res[KEYS.EMBEDDINGS] as EmbeddingCache) ?? null;
+  }
+
+  async saveEmbeddingCache(cache: EmbeddingCache): Promise<void> {
+    await this.storage.set({ [KEYS.EMBEDDINGS]: cache });
   }
 
   async getRuntimeState(): Promise<RuntimeStateEntry> {

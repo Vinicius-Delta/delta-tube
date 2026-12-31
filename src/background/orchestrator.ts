@@ -20,6 +20,7 @@ import {
   GoalCopilotMessage,
 } from './openrouter';
 import { ScoreStore, LEGACY_REMOVED_MODELS } from './storage';
+import { embedNextBatch, EmbeddingError, validVectors } from './embeddings';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
 
 export interface PrioritizerStatus {
@@ -45,6 +46,19 @@ export interface PrioritizerStatus {
   modelScores: Record<string, ScoreRecord>;
   effectiveScores: Record<string, ScoreRecord>;
   overrides: Record<string, Override>;
+}
+
+/** What the map page needs. API keys never leave the background. */
+export interface MapData {
+  videos: Video[];
+  scores: Record<string, ScoreRecord>;
+  settings: Pick<
+    Settings,
+    'provider' | 'goals' | 'relevanceThreshold' | 'inspiringThreshold' | 'funThreshold'
+  >;
+  hasApiKey: boolean;
+  /** Packed embedding per video id, only for videos that already have one. */
+  vectors: Record<string, string>;
 }
 
 export interface TabMessenger {
@@ -189,6 +203,45 @@ export class BackgroundOrchestrator {
       case 'GET_STATE': {
         const state = await this.getStatusAndPreview();
         return { ok: true, state };
+      }
+
+      case 'GET_MAP_DATA': {
+        const settings = await this.store.getSettings();
+        // The map keys everything by video id, so a video listed twice counts once.
+        const videos = Array.from(
+          new Map((await this.store.getVideos()).map((v) => [v.id, v])).values()
+        );
+        const data: MapData = {
+          videos,
+          scores: await this.store.getEffectiveScores(settings.goals),
+          settings: {
+            provider: settings.provider,
+            goals: settings.goals,
+            relevanceThreshold: settings.relevanceThreshold,
+            inspiringThreshold: settings.inspiringThreshold,
+            funThreshold: settings.funThreshold,
+          },
+          hasApiKey: Boolean(await this.store.getApiKey(settings.provider)),
+          vectors: validVectors(
+            videos,
+            await this.store.getEmbeddingCache(),
+            settings.provider
+          ),
+        };
+        return { ok: true, data };
+      }
+
+      case 'EMBED_BATCH': {
+        try {
+          const result = await embedNextBatch(this.store, this.client.getFetchFn());
+          return { ok: true, ...result };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+            rateLimited: err instanceof EmbeddingError && err.status === 429,
+          };
+        }
       }
 
       case 'READ_LIST': {
