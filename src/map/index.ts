@@ -671,7 +671,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
 
   // ---------- notices and building ----------
   const providerName = () =>
-    data.settings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
+    data.embeddingProvider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
   const mapped = () => Object.keys(data.vectors).length;
   const missing = () => data.videos.length - mapped();
 
@@ -714,17 +714,17 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     } else if (missing() > 0 && !data.hasApiKey) {
       showNotice(
         layout ? 'banner' : 'card',
-        `Add your ${providerName()} key`,
-        'The map compares videos with your AI provider. Add the key in Options.',
+        'Add an API key',
+        'The map compares videos with an AI model. A Gemini key (free tier) or an OpenRouter key works. Add it in Options.',
         [button('primary', 'Open Options', () => deps.openOptions())]
       );
     } else if (mapped() === 0) {
       const sent = `Sends the title, channel and description of ${data.videos.length} videos to ${providerName()} to place similar videos together. Later, only new videos are sent.`;
-      const logged =
-        data.settings.provider === 'openrouter'
-          ? ' The free model used there logs requests to improve the model maker’s products.'
+      const cost =
+        data.embeddingProvider === 'openrouter'
+          ? ' This uses a paid model and your OpenRouter credits, at about US$0.02 per million tokens: well under 1 cent for a few thousand videos. To use Gemini’s free tier instead, save a Gemini key in Options.'
           : '';
-      showNotice('card', 'Build your map', sent + logged, [
+      showNotice('card', 'Build your map', sent + cost, [
         button('primary', 'Build map', () => void build()),
       ]);
     } else if (missing() > 0) {
@@ -839,7 +839,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
           total = res.total ?? total;
           retries = 0;
           if (done >= total) break;
-          await wait(data.settings.provider === 'gemini' ? 1000 : 3100);
+          await wait(data.embeddingProvider === 'gemini' ? 1000 : 3100);
         } else if (res.rateLimited && retries < MAX_RATE_LIMIT_RETRIES) {
           retries++;
           progress(`${done} of ${total} done. Waiting for the provider’s rate limit…`);

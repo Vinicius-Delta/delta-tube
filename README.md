@@ -58,9 +58,9 @@ Open the **Options** page to configure:
 ## 4. Privacy & Data-Sharing Note
 
 - When scoring videos, DeltaTube sends **only** video IDs, titles, channel names, duration, short description excerpts (when available), and your goal descriptions to **OpenRouter** and the selected model providers, which may log prompts according to their policies.
-- When you build the map, the title, channel name and short description of each video are sent to the embedding model of the provider set in Options (OpenRouter or Google Gemini). Thumbnails on the map are loaded from `i.ytimg.com`.
+- When you build the map, the title, channel name and short description of each video are sent to Google Gemini if a Gemini key is saved, otherwise to OpenRouter. Thumbnails on the map are loaded from `i.ytimg.com`.
 - Your OpenRouter API key is kept strictly inside the extension's background service worker and `chrome.storage.local` — it never enters the `youtube.com` page context.
-- No analytics, telemetry, or external servers other than OpenRouter are contacted.
+- No analytics or telemetry. Besides YouTube, only OpenRouter and Google Gemini are contacted.
 
 ---
 
@@ -86,7 +86,7 @@ Open the **Options** page to configure:
 7. **Export the list:**
    - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
 8. **Map:**
-   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding (Gemini `gemini-embedding-001`, or the free `nvidia/nemotron-3.5-embed-1b` on OpenRouter, following the provider set in Options). Vectors are cached, so later only new videos are sent.
+   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding. With a Gemini key saved it uses `gemini-embedding-001` (free tier), whichever provider scores your videos; otherwise it uses `openai/text-embedding-3-small` on OpenRouter, a paid model that needs credits. Vectors are cached, so later only new videos are sent.
    - Islands and positions come from the embeddings only. Each island is named after its most common theme, and dot colours follow the lane scores.
    - Click a video to open it, or an island to see its thumbnails and closest videos.
 9. **Cleanup Candidates:**

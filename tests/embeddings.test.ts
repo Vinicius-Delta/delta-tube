@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { embedNextBatch, validVectors } from '../src/background/embeddings';
+import { embedNextBatch, embeddingSource, validVectors } from '../src/background/embeddings';
 import { ScoreStore, StorageLike } from '../src/background/storage';
 import { Video } from '../src/core';
 
@@ -57,8 +57,8 @@ describe('embeddings', () => {
 
   it('moves to the next model only when one is not found', async () => {
     const { store, fetchFn } = await setup();
-    const result = await embedNextBatch(store, fetchFn((m) => (m.startsWith('nvidia') ? 404 : 200)));
-    expect(result.model.startsWith('liquid')).toBe(true);
+    const result = await embedNextBatch(store, fetchFn((m) => (m.startsWith('openai') ? 404 : 200)));
+    expect(result.model.startsWith('qwen')).toBe(true);
   });
 
   it('reports a rate limit and keeps what was already saved', async () => {
@@ -66,5 +66,24 @@ describe('embeddings', () => {
     await embedNextBatch(store, fetchFn(() => 200));
     await expect(embedNextBatch(store, fetchFn(() => 429))).rejects.toMatchObject({ status: 429 });
     expect(Object.keys((await store.getEmbeddingCache())!.vectors).length).toBe(64);
+  });
+
+  it('reports every model that is gone, not only the last one', async () => {
+    const { store, fetchFn } = await setup();
+    await expect(embedNextBatch(store, fetchFn(() => 404))).rejects.toThrow(
+      /text-embedding-3-small.*qwen3-embedding-8b.*Gemini/s
+    );
+  });
+
+  it('explains missing OpenRouter credits and offers the free option', async () => {
+    const { store, fetchFn } = await setup();
+    await expect(embedNextBatch(store, fetchFn(() => 402))).rejects.toThrow(/no credits.*Gemini/s);
+  });
+
+  it('uses a saved Gemini key even when scoring is on OpenRouter', async () => {
+    const { store } = await setup();
+    await store.setGeminiApiKey('AIzaSyTEST');
+    expect((await embeddingSource(store)).provider).toBe('gemini');
+    expect((await store.getSettings()).provider).toBe('openrouter');
   });
 });

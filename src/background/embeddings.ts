@@ -3,9 +3,10 @@ import { FetchLike, MissingApiKeyError, sanitizeApiKey } from './openrouter';
 import { ScoreStore } from './storage';
 
 export const GEMINI_EMBEDDING_MODELS = ['gemini-embedding-001'];
+/** Paid models: OpenRouter's embedding list had no free one on 2026-12-31. */
 export const OPENROUTER_EMBEDDING_MODELS = [
-  'nvidia/nemotron-3.5-embed-1b:free',
-  'liquid/lfm-2.5-embedding-350m:free',
+  'openai/text-embedding-3-small',
+  'qwen/qwen3-embedding-8b',
 ];
 export const EMBEDDING_BATCH_SIZE: Record<ScoringProvider, number> = {
   gemini: 50,
@@ -30,6 +31,21 @@ export class EmbeddingError extends Error {
     this.name = 'EmbeddingError';
   }
 }
+
+/**
+ * Which key the map uses. Gemini has a free tier, so a saved Gemini key wins even
+ * when scoring runs on OpenRouter. The two choices are independent.
+ */
+export async function embeddingSource(
+  store: ScoreStore
+): Promise<{ provider: ScoringProvider; apiKey: string }> {
+  const gemini = await store.getGeminiApiKey();
+  if (gemini) return { provider: 'gemini', apiKey: gemini };
+  return { provider: 'openrouter', apiKey: await store.getOpenRouterApiKey() };
+}
+
+const FREE_OPTION =
+  'Or save a free Gemini API key in Options: the map uses it, and scoring can stay on OpenRouter.';
 
 export function embeddingModels(provider: ScoringProvider): string[] {
   return provider === 'gemini' ? GEMINI_EMBEDDING_MODELS : OPENROUTER_EMBEDDING_MODELS;
@@ -141,8 +157,7 @@ export async function embedNextBatch(
   store: ScoreStore,
   fetchFn: FetchLike
 ): Promise<EmbedBatchResult> {
-  const { provider } = await store.getSettings();
-  const apiKey = await store.getApiKey(provider);
+  const { provider, apiKey } = await embeddingSource(store);
   if (!apiKey) throw new MissingApiKeyError(provider);
 
   const videos = await store.getVideos();
@@ -153,6 +168,7 @@ export async function embedNextBatch(
       ? [cache.model, ...all.filter((m) => m !== cache.model)]
       : all;
 
+  const gone: string[] = [];
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     const vectors = cache?.model === model ? { ...cache.vectors } : {};
@@ -172,9 +188,20 @@ export async function embedNextBatch(
         texts: batch.map((v) => embeddingText(v) || v.id),
       });
     } catch (err) {
+      if (!(err instanceof EmbeddingError)) throw err;
       // Only a model that is gone (or blocked for this account) moves to the next one.
-      if (err instanceof EmbeddingError && err.status === 404 && i < models.length - 1) {
-        continue;
+      if (err.status === 404) {
+        // Keep every model's answer, so the last one does not hide the others.
+        gone.push(err.message);
+        if (i < models.length - 1) continue;
+        const hint = provider === 'openrouter' ? ` ${FREE_OPTION}` : '';
+        throw new EmbeddingError(`No embedding model answered. ${gone.join(' ')}${hint}`, 404);
+      }
+      if (err.status === 402) {
+        throw new EmbeddingError(
+          `Your OpenRouter account has no credits for this paid model. Add credits on openrouter.ai. ${FREE_OPTION}`,
+          402
+        );
       }
       throw err;
     }

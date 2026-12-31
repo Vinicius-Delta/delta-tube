@@ -20,7 +20,12 @@ import {
   GoalCopilotMessage,
 } from './openrouter';
 import { ScoreStore, LEGACY_REMOVED_MODELS } from './storage';
-import { embedNextBatch, EmbeddingError, validVectors } from './embeddings';
+import {
+  embedNextBatch,
+  EmbeddingError,
+  embeddingSource,
+  validVectors,
+} from './embeddings';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
 
 export interface PrioritizerStatus {
@@ -54,8 +59,11 @@ export interface MapData {
   scores: Record<string, ScoreRecord>;
   settings: Pick<
     Settings,
-    'provider' | 'goals' | 'relevanceThreshold' | 'inspiringThreshold' | 'funThreshold'
+    'goals' | 'relevanceThreshold' | 'inspiringThreshold' | 'funThreshold'
   >;
+  /** Provider the map's embeddings come from, which can differ from the scoring one. */
+  embeddingProvider: ScoringProvider;
+  /** Whether there is a key for the embedding provider. */
   hasApiKey: boolean;
   /** Packed embedding per video id, only for videos that already have one. */
   vectors: Record<string, string>;
@@ -211,21 +219,22 @@ export class BackgroundOrchestrator {
         const videos = Array.from(
           new Map((await this.store.getVideos()).map((v) => [v.id, v])).values()
         );
+        const source = await embeddingSource(this.store);
         const data: MapData = {
           videos,
           scores: await this.store.getEffectiveScores(settings.goals),
           settings: {
-            provider: settings.provider,
             goals: settings.goals,
             relevanceThreshold: settings.relevanceThreshold,
             inspiringThreshold: settings.inspiringThreshold,
             funThreshold: settings.funThreshold,
           },
-          hasApiKey: Boolean(await this.store.getApiKey(settings.provider)),
+          embeddingProvider: source.provider,
+          hasApiKey: Boolean(source.apiKey),
           vectors: validVectors(
             videos,
             await this.store.getEmbeddingCache(),
-            settings.provider
+            source.provider
           ),
         };
         return { ok: true, data };
