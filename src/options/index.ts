@@ -12,7 +12,7 @@ import {
   ScoringProvider,
   Settings,
 } from '../core';
-import { maskApiKey } from '../background/orchestrator';
+import { maskApiKey, PrioritizerStatus } from '../background/orchestrator';
 import { isModelCompatibleWithProvider } from '../background/openrouter';
 import {
   GoalSuggestion,
@@ -40,6 +40,8 @@ export interface OptionsState {
   maskedApiKey: string;
   /** Videos in the collected Watch Later list. */
   videoCount?: number;
+  hasYouTubeKey?: boolean;
+  maskedYouTubeKey?: string;
 }
 
 export interface OptionsControllerDeps {
@@ -49,6 +51,9 @@ export interface OptionsControllerDeps {
     candidateKey?: string,
     provider?: ScoringProvider
   ) => Promise<{ ok: boolean; error?: string; info?: string; availableModels?: string[] }>;
+  /** Saves the YouTube key; an empty one removes it. */
+  saveYouTubeKey?: (apiKey: string) => Promise<OptionsState>;
+  testYouTubeKey?: () => Promise<{ ok: boolean; error?: string }>;
   sendCopilotMessage?: (
     params: CopilotSendParams
   ) => Promise<{ ok: boolean; data?: { reply: string; proposedGoals?: Goal[] }; error?: string }>;
@@ -182,6 +187,9 @@ export async function mountOptionsPage(
   let keyTestMessage = '';
   let keyTestError = false;
   let draftApiKey = '';
+  let draftYouTubeKey = '';
+  let youtubeMessage = '';
+  let youtubeError = false;
   let autoDetectedProviderNote = '';
   let justAppliedFromCopilot = false;
   const open = { copilot: false, ai: false, queue: false };
@@ -196,7 +204,9 @@ export async function mountOptionsPage(
     draftSettings.provider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
 
   const isDirty = () =>
-    JSON.stringify(draftSettings) !== savedSnapshot || draftApiKey.trim() !== '';
+    JSON.stringify(draftSettings) !== savedSnapshot ||
+    draftApiKey.trim() !== '' ||
+    draftYouTubeKey.trim() !== '';
 
   const suggestTip = (): { text: string; warn: boolean } => {
     const count = state.videoCount ?? 0;
@@ -508,6 +518,27 @@ export async function mountOptionsPage(
       </div>`;
   };
 
+  const renderYouTube = (): string => `
+      <label>YouTube Data API key
+        <input type="password" id="youtube-key-input" data-focus="youtube-key" value="${escapeAttr(draftYouTubeKey)}" placeholder="${state.hasYouTubeKey ? 'Enter a new key to replace the saved one' : 'AIzaSy...'}" autocomplete="off" />
+      </label>
+      <div class="key-row">
+        <span class="key-dot${state.hasYouTubeKey ? ' is-on' : ''}" aria-hidden="true"></span>
+        <span class="muted">${state.hasYouTubeKey ? 'Saved' : 'No key'}</span>
+        <code id="masked-youtube-key">${state.hasYouTubeKey ? escapeHtml(state.maskedYouTubeKey ?? '') : 'Not configured'}</code>
+        <span class="key-actions">
+          <button type="button" class="secondary" id="test-youtube-key-btn" data-focus="test-youtube">Test key</button>
+          ${state.hasYouTubeKey ? '<button type="button" class="secondary" id="remove-youtube-key-btn">Remove</button>' : ''}
+        </span>
+      </div>
+      <div class="key-test-feedback ${youtubeError ? 'is-error' : 'is-ok'}" id="youtube-key-status" role="status" ${youtubeMessage ? '' : 'hidden'}>${escapeHtml(youtubeMessage)}</div>
+      <div class="divider"></div>
+      <p class="notice-text">Free, up to 10,000 units a day. ${
+        state.videoCount
+          ? `Reading ${state.videoCount} new video${state.videoCount === 1 ? '' : 's'} uses ${Math.ceil(state.videoCount / 50)}.`
+          : 'Every 50 new videos use 1.'
+      } Video ids are sent to YouTube with this key. The key stays in this browser.</p>`;
+
   const renderPrivacy = (): string => {
     const gemini = draftSettings.provider === 'gemini';
     return `
@@ -519,7 +550,7 @@ export async function mountOptionsPage(
         <input type="checkbox" role="switch" class="switch" id="zdr-toggle" data-focus="zdr" ${draftSettings.requireZdr && !gemini ? 'checked' : ''} ${gemini ? 'disabled' : ''} />
       </label>
       <div class="divider"></div>
-      <p class="notice-text" id="data-sharing-notice">Video titles, channels and description excerpts are sent to ${providerName()} for scoring and for the map; your goal descriptions are sent for scoring. Providers may log them under their terms. Your key stays in this browser.</p>`;
+      <p class="notice-text" id="data-sharing-notice">Video titles, channels and description excerpts are sent to ${providerName()} for scoring and for the map; your goal descriptions are sent for scoring. Providers may log them under their terms. With a YouTube API key, video ids are also sent to the YouTube Data API with that key. Your keys stay in this browser.</p>`;
   };
 
   const renderQueue = (): string => {
@@ -582,6 +613,7 @@ export async function mountOptionsPage(
       <main>
         ${section('goals-section', 'Goals', 'What you want to watch more of. Weights decide how the queue is shared.', renderGoals(pctMap))}
         ${section('models-section', 'AI and models', `One ${providerName()} key scores your videos and builds the map.`, renderModels())}
+        ${section('youtube-section', 'YouTube details', 'Optional. Gets real descriptions and durations, so the map compares more than titles.', renderYouTube())}
         ${section('privacy-section', 'Privacy', 'What leaves your browser, and who may keep it.', renderPrivacy())}
         ${section('queue-section', 'Queue', 'How the next videos are picked and moved in Watch Later.', renderQueue())}
       </main>
@@ -759,6 +791,8 @@ export async function mountOptionsPage(
     if (providerEl) draftSettings.provider = providerEl.value as ScoringProvider;
     const apiKeyEl = el('#api-key-input');
     if (apiKeyEl) draftApiKey = apiKeyEl.value;
+    const youtubeKeyEl = el('#youtube-key-input');
+    if (youtubeKeyEl) draftYouTubeKey = youtubeKeyEl.value;
     collectModelValues();
 
     const batchSizeEl = el('#batch-size-input');
@@ -1045,10 +1079,50 @@ export async function mountOptionsPage(
       render();
     });
 
+    const saveYouTubeKey = async (apiKey: string) => {
+      if (!deps.saveYouTubeKey) return;
+      const { hasYouTubeKey, maskedYouTubeKey } = await deps.saveYouTubeKey(apiKey);
+      state = { ...state, hasYouTubeKey, maskedYouTubeKey };
+      draftYouTubeKey = '';
+    };
+    const testYouTubeKey = async () => {
+      if (!deps.testYouTubeKey) return;
+      const res = await deps.testYouTubeKey();
+      youtubeError = !res.ok;
+      youtubeMessage = res.ok
+        ? 'Key accepted by YouTube. Read your Watch Later list again to get descriptions.'
+        : (res.error ?? 'The key could not be tested.');
+    };
+
+    onClick('#test-youtube-key-btn', async () => {
+      collectFormValues();
+      const typedKey = draftYouTubeKey.trim();
+      if (typedKey) await saveYouTubeKey(typedKey);
+      youtubeError = false;
+      youtubeMessage = 'Asking YouTube...';
+      render();
+      await testYouTubeKey();
+      collectFormValues();
+      render();
+    });
+
+    onClick('#remove-youtube-key-btn', async () => {
+      collectFormValues();
+      await saveYouTubeKey('');
+      youtubeError = false;
+      youtubeMessage = 'Key removed. Descriptions you already have are kept.';
+      render();
+    });
+
     onClick('#save-options-btn', async () => {
       collectFormValues();
       const newKey = draftApiKey.trim() || undefined;
+      const newYouTubeKey = draftYouTubeKey.trim();
       state = await deps.saveState(draftSettings, newKey);
+      if (newYouTubeKey) {
+        await saveYouTubeKey(newYouTubeKey);
+        await testYouTubeKey();
+      }
       draftApiKey = '';
       savedSnapshot = JSON.stringify(draftSettings);
       savedNotice = 'Settings saved!';
@@ -1101,16 +1175,20 @@ function escapeAttr(str: string): string {
 if (typeof document !== 'undefined') {
   const appEl = document.getElementById('app');
   if (appEl && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    const toState = (res?: { state?: PrioritizerStatus }): OptionsState => {
+      const st = res?.state;
+      return {
+        settings: st?.settings ?? defaultSettings,
+        hasApiKey: Boolean(st?.hasApiKey),
+        maskedApiKey: st?.maskedApiKey ?? '',
+        videoCount: st?.videos?.length ?? 0,
+        hasYouTubeKey: Boolean(st?.hasYouTubeKey),
+        maskedYouTubeKey: st?.maskedYouTubeKey ?? '',
+      };
+    };
     mountOptionsPage(appEl, {
       async loadState() {
-        const res = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
-        const st = res?.state;
-        return {
-          settings: st?.settings ?? defaultSettings,
-          hasApiKey: Boolean(st?.hasApiKey),
-          maskedApiKey: st?.maskedApiKey ?? '',
-          videoCount: st?.videos?.length ?? 0,
-        };
+        return toState(await chrome.runtime.sendMessage({ type: 'GET_STATE' }));
       },
       async saveState(settings, newApiKey) {
         const res = await chrome.runtime.sendMessage({
@@ -1120,11 +1198,16 @@ if (typeof document !== 'undefined') {
         });
         const st = res?.state;
         return {
+          ...toState(res),
           settings: st?.settings ?? settings,
-          hasApiKey: Boolean(st?.hasApiKey),
           maskedApiKey: st?.maskedApiKey ?? (newApiKey ? maskApiKey(newApiKey) : ''),
-          videoCount: st?.videos?.length ?? 0,
         };
+      },
+      async saveYouTubeKey(apiKey) {
+        return toState(await chrome.runtime.sendMessage({ type: 'SAVE_YOUTUBE_KEY', apiKey }));
+      },
+      async testYouTubeKey() {
+        return chrome.runtime.sendMessage({ type: 'TEST_YOUTUBE_KEY' });
       },
       async testApiKey(candidateKey, provider) {
         return chrome.runtime.sendMessage({

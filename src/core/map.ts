@@ -2,14 +2,33 @@
  * Turns video embeddings into the Watch Later map: nearest neighbours, islands
  * (communities of the neighbour graph) and 2D positions.
  *
- * Islands and positions come from the embeddings only. The theme of each video is
- * used just to name the island it ended up in. Everything is deterministic: the
- * same vectors always give the same map.
+ * Islands and positions come from the embeddings. Videos are linked only when they are
+ * clearly more alike than an ordinary pair of the list; the ones without an island go
+ * to a separate area. A shared theme lowers how alike two videos have to be, but never
+ * links them on its own. It also names the island. Everything is deterministic: the same
+ * vectors and themes always give the same map.
  */
 import { maxGoalRelevance, isEligibleForFun, isEligibleForInspiring } from './sequencer';
 import { Goal, ScoreRecord, Settings, Video } from './types';
 
 export const EMBEDDING_DIMS = 1024;
+
+export const UNMATCHED_NAME = 'No close match';
+
+/** Lowest similarity that can ever link two videos. */
+const MIN_SIMILARITY = 0.15;
+const MIN_SIMILARITY_SAME_THEME = 0.1;
+/** The minimum for a list too short to measure. */
+const SHORT_LIST_MINIMUM = 0.2;
+/** The minimum never goes above this, however spread out the list is. */
+const MAX_MINIMUM = 0.5;
+/** How far above an ordinary pair a link must be, in standard deviations. */
+const SIMILARITY_SPREAD = 3.25;
+const SIMILARITY_SPREAD_SAME_THEME = 2.5;
+/** With fewer videos there is no telling what an ordinary pair is. */
+const MIN_VIDEOS_FOR_SPREAD = 20;
+/** Smallest group that is an island when it has no link to a larger one. */
+const MIN_ISLAND = 3;
 
 export type MapLane = 'useful' | 'inspiring' | 'fun' | 'none';
 
@@ -33,6 +52,8 @@ export interface MapIsland {
   videoIds: string[];
   /** Indexes of the islands most connected to this one, strongest first. */
   linked: number[];
+  /** Size of the separate area for videos without an island; null for real islands. */
+  area: { width: number; height: number } | null;
 }
 
 export interface MapPoint {
@@ -45,6 +66,7 @@ export interface MapPoint {
 export interface MapLayout {
   points: Map<string, MapPoint>;
   islands: MapIsland[];
+  /** Only videos above the minimum similarity, closest first. */
   neighbors: Map<string, MapNeighbor[]>;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
@@ -150,7 +172,48 @@ interface Edge {
   sim: number;
 }
 
-function nearest(vectors: Float32Array[], k: number): Edge[][] {
+/** Counts the similarities of all pairs in steps of 0.001, from -1 to 1. */
+class SimilarityHistogram {
+  private bins = new Uint32Array(2001);
+  private total = 0;
+
+  add(sim: number): void {
+    this.bins[Math.round((Math.max(-1, Math.min(1, sim)) + 1) * 1000)]++;
+    this.total++;
+  }
+
+  quantile(share: number): number {
+    const target = this.total * share;
+    let bin = 0;
+    for (let seen = this.bins[0]; seen < target && bin < 2000; seen += this.bins[bin]) bin++;
+    return bin / 1000 - 1;
+  }
+}
+
+/**
+ * Where a link starts to mean something. Only the least similar pairs are measured:
+ * they are unrelated in any list, while in a list with few topics the related pairs
+ * are so many that they would raise an average or a median.
+ */
+function minimumSimilarity(
+  histogram: SimilarityHistogram,
+  videos: number,
+  spread: number,
+  floor: number
+): number {
+  if (videos < MIN_VIDEOS_FOR_SPREAD) return SHORT_LIST_MINIMUM;
+  const low = histogram.quantile(0.05);
+  const quarter = histogram.quantile(0.25);
+  // In a normal distribution these two sit 1.645 and 0.674 deviations below the middle.
+  const deviation = (quarter - low) / 0.971;
+  const middle = quarter + 0.674 * deviation;
+  return Math.min(
+    MAX_MINIMUM,
+    Math.max(floor, middle + spread * deviation)
+  );
+}
+
+function nearest(vectors: Float32Array[], k: number, histogram?: SimilarityHistogram): Edge[][] {
   const result: Edge[][] = vectors.map(() => []);
   const offer = (list: Edge[], to: number, sim: number) => {
     if (list.length === k && sim <= list[k - 1].sim) return;
@@ -162,6 +225,7 @@ function nearest(vectors: Float32Array[], k: number): Edge[][] {
   for (let i = 0; i < vectors.length; i++) {
     for (let j = i + 1; j < vectors.length; j++) {
       const sim = dot(vectors[i], vectors[j]);
+      histogram?.add(sim);
       offer(result[i], j, sim);
       offer(result[j], i, sim);
     }
@@ -230,14 +294,20 @@ function louvain(graph: Map<number, number>[]): number[] {
   return labels;
 }
 
-/** Folds islands that are too small to read into the island they connect to most. */
+/**
+ * Folds islands that are too small to read into the island they connect to most.
+ * One that connects to nothing stays as it is.
+ */
 function mergeSmall(labels: number[], graph: Map<number, number>[], minSize: number): number[] {
   const out = labels.slice();
+  const isolated = new Set<number>();
   for (;;) {
     const sizes = new Map<number, number>();
     for (const l of out) sizes.set(l, (sizes.get(l) ?? 0) + 1);
     if (sizes.size < 2) break;
-    const small = [...sizes].filter(([, n]) => n < minSize).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0];
+    const small = [...sizes]
+      .filter(([l, n]) => n < minSize && !isolated.has(l))
+      .sort((a, b) => a[1] - b[1] || a[0] - b[0])[0];
     if (!small) break;
     const links = new Map<number, number>();
     out.forEach((l, i) => {
@@ -246,8 +316,11 @@ function mergeSmall(labels: number[], graph: Map<number, number>[], minSize: num
         if (out[j] !== small[0]) links.set(out[j], (links.get(out[j]) ?? 0) + w);
       }
     });
-    const fallback = [...sizes].filter(([l]) => l !== small[0]).sort((a, b) => b[1] - a[1])[0][0];
-    const target = [...links].sort((a, b) => b[1] - a[1])[0]?.[0] ?? fallback;
+    const target = [...links].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (target === undefined) {
+      isolated.add(small[0]);
+      continue;
+    }
     for (let i = 0; i < out.length; i++) if (out[i] === small[0]) out[i] = target;
   }
   return out;
@@ -327,6 +400,7 @@ function separate(pos: [number, number][], radius: number[], gap: number, rounds
 /** Places island centres so that similar islands sit near each other, in a wide frame. */
 function placeIslands(centroids: Float32Array[], radius: number[]): [number, number][] {
   const n = centroids.length;
+  if (n === 0) return [];
   if (n === 1) return [[0, 0]];
   const sims = centroids.map((a) => centroids.map((b) => dot(a, b)));
   let min = Infinity;
@@ -470,20 +544,28 @@ function nameIslands(groups: number[][], items: MapInput[]): string[] {
   });
 }
 
-/** Up to three islands: the most connected first, then the closest ones on the map. */
-function relatedIslands(
-  from: number,
-  links: Map<number, number>,
-  centres: [number, number][]
-): number[] {
-  const connected = [...links].sort((a, b) => b[1] - a[1]).map(([other]) => other);
-  const distance = (i: number) =>
-    Math.hypot(centres[i][0] - centres[from][0], centres[i][1] - centres[from][1]);
-  const closest = centres
-    .map((_, i) => i)
-    .filter((i) => i !== from && !connected.includes(i))
-    .sort((a, b) => distance(a) - distance(b));
-  return [...connected, ...closest].slice(0, 3);
+/** Up to three islands that share links with this one, the most connected first. */
+function relatedIslands(links: Map<number, number>): number[] {
+  return [...links]
+    .sort((a, b) => b[1] - a[1])
+    .map(([other]) => other)
+    .slice(0, 3);
+}
+
+/** A plain grid: here the distance between videos means nothing. */
+function unmatchedGrid(count: number): {
+  offsets: [number, number][];
+  width: number;
+  height: number;
+} {
+  const gap = 24;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(count * 0.8)));
+  const rows = Math.ceil(count / columns);
+  const offsets = Array.from({ length: count }, (_, i): [number, number] => [
+    ((i % columns) - (columns - 1) / 2) * gap,
+    (Math.floor(i / columns) - (rows - 1) / 2) * gap,
+  ]);
+  return { offsets, width: (columns + 1) * gap, height: (rows + 1) * gap };
 }
 
 export function buildMapLayout(items: MapInput[]): MapLayout {
@@ -497,18 +579,31 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
   if (n === 0) return empty;
 
   const vectors = center(items.map((item) => item.vector));
-  const knn = nearest(vectors, Math.min(12, n - 1));
+  const histogram = new SimilarityHistogram();
+  const closest = nearest(vectors, Math.min(12, n - 1), histogram);
+  const minimum = minimumSimilarity(histogram, n, SIMILARITY_SPREAD, MIN_SIMILARITY);
+  const sameThemeMinimum = minimumSimilarity(
+    histogram,
+    n,
+    SIMILARITY_SPREAD_SAME_THEME,
+    MIN_SIMILARITY_SAME_THEME
+  );
+  const sameTheme = (a: number, b: number) =>
+    Boolean(items[a].theme) && items[a].theme === items[b].theme;
+  const knn = closest.map((edges, i) =>
+    edges.filter(({ to, sim }) => sim >= (sameTheme(i, to) ? sameThemeMinimum : minimum))
+  );
 
   const graph: Map<number, number>[] = items.map(() => new Map());
   knn.forEach((edges, i) => {
     for (const { to, sim } of edges) {
-      const w = Math.max(0.001, sim) ** 2;
+      const w = sim ** 2;
       graph[i].set(to, (graph[i].get(to) ?? 0) + w);
       graph[to].set(i, (graph[to].get(i) ?? 0) + w);
     }
   });
 
-  const minSize = Math.max(3, Math.round(n * 0.012));
+  const minSize = Math.max(MIN_ISLAND, Math.round(n * 0.012));
   const labels = mergeSmall(louvain(graph), graph, minSize);
   const byLabel = new Map<number, number[]>();
   labels.forEach((label, i) => {
@@ -516,8 +611,11 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
     if (list) list.push(i);
     else byLabel.set(label, [i]);
   });
-  const groups = [...byLabel.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
-  const islandOf = new Array<number>(n);
+  const sorted = [...byLabel.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
+  const groups = sorted.filter((members) => members.length >= MIN_ISLAND);
+  // Small groups stay together here, so a pair that is alike ends up side by side.
+  const unmatched = sorted.filter((members) => members.length < MIN_ISLAND).flat();
+  const islandOf = new Array<number | undefined>(n).fill(undefined);
   groups.forEach((members, g) => members.forEach((i) => (islandOf[i] = g)));
 
   const radius = groups.map((members) => 10 * Math.sqrt(members.length) + 16);
@@ -533,7 +631,9 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
     for (const [j, w] of edges) {
       const a = islandOf[i];
       const b = islandOf[j];
-      if (a !== b) links[a].set(b, (links[a].get(b) ?? 0) + w);
+      if (a !== undefined && b !== undefined && a !== b) {
+        links[a].set(b, (links[a].get(b) ?? 0) + w);
+      }
     }
   });
 
@@ -545,6 +645,14 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
     bounds: { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
   };
 
+  const place = (i: number, x: number, y: number, island: number) => {
+    layout.points.set(items[i].id, { id: items[i].id, x, y, island });
+    layout.bounds.minX = Math.min(layout.bounds.minX, x);
+    layout.bounds.minY = Math.min(layout.bounds.minY, y);
+    layout.bounds.maxX = Math.max(layout.bounds.maxX, x);
+    layout.bounds.maxY = Math.max(layout.bounds.maxY, y);
+  };
+
   groups.forEach((members, g) => {
     // Videos close to another island lean towards it.
     const pull: [number, number][] = members.map((i) => {
@@ -552,7 +660,7 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
       let y = 0;
       for (const { to } of knn[i]) {
         const other = islandOf[to];
-        if (other === g) continue;
+        if (other === undefined || other === g) continue;
         const dx = centres[other][0] - centres[g][0];
         const dy = centres[other][1] - centres[g][1];
         const len = Math.hypot(dx, dy) || 1;
@@ -562,15 +670,7 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
       return [x, y];
     });
     const local = placeMembers(members, vectors, radius[g], pull);
-    members.forEach((i, k) => {
-      const x = centres[g][0] + local[k][0];
-      const y = centres[g][1] + local[k][1];
-      layout.points.set(items[i].id, { id: items[i].id, x, y, island: g });
-      layout.bounds.minX = Math.min(layout.bounds.minX, x);
-      layout.bounds.minY = Math.min(layout.bounds.minY, y);
-      layout.bounds.maxX = Math.max(layout.bounds.maxX, x);
-      layout.bounds.maxY = Math.max(layout.bounds.maxY, y);
-    });
+    members.forEach((i, k) => place(i, centres[g][0] + local[k][0], centres[g][1] + local[k][1], g));
     layout.islands.push({
       index: g,
       name: names[g],
@@ -578,9 +678,29 @@ export function buildMapLayout(items: MapInput[]): MapLayout {
       y: centres[g][1],
       radius: radius[g],
       videoIds: members.map((i) => items[i].id),
-      linked: relatedIslands(g, links[g], centres),
+      linked: relatedIslands(links[g]),
+      area: null,
     });
   });
+
+  if (unmatched.length > 0) {
+    const { offsets, width, height } = unmatchedGrid(unmatched.length);
+    const index = groups.length;
+    const right = Math.max(...groups.map((_, g) => centres[g][0] + radius[g]));
+    const x = groups.length > 0 ? right + 60 + width / 2 : 0;
+    const y = groups.length > 0 ? (layout.bounds.minY + layout.bounds.maxY) / 2 : 0;
+    unmatched.forEach((i, k) => place(i, x + offsets[k][0], y + offsets[k][1], index));
+    layout.islands.push({
+      index,
+      name: UNMATCHED_NAME,
+      x,
+      y,
+      radius: height / 2,
+      videoIds: unmatched.map((i) => items[i].id),
+      linked: [],
+      area: { width, height },
+    });
+  }
 
   knn.forEach((edges, i) => {
     layout.neighbors.set(

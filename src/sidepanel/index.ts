@@ -247,6 +247,11 @@ export async function mountSidePanel(
         : ''
       }
 
+        ${state.detailsWarning
+        ? `<div class="alert alert-warn" id="details-warning">The list was read, but some descriptions could not be fetched. ${escapeHtml(state.detailsWarning)}</div>`
+        : ''
+      }
+
         <div class="status-actions-row">
           <button type="button" class="${totalVideos > 0 ? 'secondary' : ''}" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
             ${isReadingList ? 'Reading Watch Later...' : 'Read Watch Later List'}

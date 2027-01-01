@@ -40,11 +40,20 @@ DeltaTube scores videos using free LLM models (`:free`) on [OpenRouter](https://
 4. Right-click the DeltaTube extension icon -> **Options** (or click **Open Options** from the Side Panel), paste your API key under **AI and models**, and click **Save changes**.
    - Once saved, your key is stored only in `chrome.storage.local` and is shown masked on the Options page.
 
+### Optional: YouTube API key for descriptions
+
+The Watch Later page shows no descriptions, so without this key the map and the scoring compare little more than titles and channels. The key is free:
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable **YouTube Data API v3**.
+2. Under **APIs & Services** -> **Credentials**, create an **API key**. In its **API restrictions**, allow only **YouTube Data API v3**, so a leaked key is useful for nothing else. Leave the application restriction at **None**.
+3. Paste it in **Options** -> **YouTube details**, click **Test key**, then read your Watch Later list again.
+
+Each request covers up to 50 videos and uses 1 of the 10,000 free units a day. Descriptions are saved and requested again only after 30 days. If a request fails, the list is still read and the Side Panel says why.
+
 ---
 
 ## 3. Configuring Goals & Queue Settings
 
-The **Options** page has four sections: **Goals**, **AI and models**, **Privacy** and **Queue**.
+The **Options** page has five sections: **Goals**, **AI and models**, **YouTube details**, **Privacy** and **Queue**.
 - **Goal Copilot:** inside Goals. Ask for changes in your own words, or press **Suggest from my list** to get new goals from the videos you last read. Tick the ones you want (**Suggest more** adds others and keeps your ticks); current goals keep their weights. It uses the scoring model.
 - **AI and models:** provider, API key, scoring model and the embedding model the map uses. Fallbacks and batch size are under **Advanced**. **Reset to recommended models** keeps your saved key.
 - **Zero data retention:** off by default (OpenRouter only). When on, scoring, Goal Copilot and the map only use providers that keep no data, so models without one (often the free ones) fail.
@@ -63,7 +72,8 @@ The **Options** page has four sections: **Goals**, **AI and models**, **Privacy*
 - When scoring videos, DeltaTube sends **only** video IDs, titles, channel names, duration, short description excerpts (when available), and your goal descriptions to **OpenRouter** and the selected model providers, which may log prompts according to their policies.
 - When you build the map, the title, channel name and short description of each video are sent to the selected provider. Thumbnails on the map are loaded from `i.ytimg.com`.
 - **Suggest from my list** sends the titles and channel names of the videos you last read (a sample of 500 for longer lists) and your goals to the selected provider.
-- Your OpenRouter API key is kept strictly inside the extension's background service worker and `chrome.storage.local` — it never enters the `youtube.com` page context.
+- With a YouTube API key, the ids of the videos you read are sent to the YouTube Data API with that key. Only a cleaned excerpt of each description (up to 300 characters, without links and promotion) is saved. Without a key, nothing is sent there.
+- Your API keys are kept strictly inside the extension's background service worker and `chrome.storage.local` — they never enter the `youtube.com` page context.
 - No analytics or telemetry. Besides YouTube, only OpenRouter and Google Gemini are contacted.
 
 ---
@@ -90,8 +100,9 @@ The **Options** page has four sections: **Goals**, **AI and models**, **Privacy*
 7. **Export the list:**
    - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
 8. **Map:**
-   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding with the embedding model set in Options, using the same provider and key as scoring. The OpenRouter default, `baai/bge-m3`, is paid (about US$0.01 per million tokens) and needs credits; with Gemini it is `gemini-embedding-001`. If a model fails, the next fallback redoes the whole list, so vectors are never mixed. Vectors are cached, so later only new videos are sent.
-   - Islands and positions come from the embeddings only. Each island is named after its most common theme, and dot colours follow the lane scores.
+   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding with the embedding model set in Options, using the same provider and key as scoring. The OpenRouter default, `baai/bge-m3`, is paid (about US$0.01 per million tokens) and needs credits; with Gemini it is `gemini-embedding-001`. If a model fails, the next fallback redoes the whole list, so vectors are never mixed. Vectors are cached, so later only new videos, and those whose title, channel or description changed, are sent.
+   - Islands and positions come from the embeddings. Each island is named after its most common theme, and dot colours follow the lane scores.
+   - Two videos are linked only when they are clearly more alike than an ordinary pair of your list. Videos with the same theme need a little less, so scoring your list first gives a better map. Videos without an island sit in a separate **No close match** area, and the closest videos list shows only real matches, even if there are none.
    - Click a video to open it, or an island to see its thumbnails and closest videos.
 9. **Cleanup Candidates:**
    - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Cleanup Candidates** section at the bottom of the Side Panel with direct links so you can review or remove them.

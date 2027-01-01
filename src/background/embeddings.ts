@@ -58,24 +58,30 @@ function cacheFits(cache: EmbeddingCache, models: string[]): boolean {
   );
 }
 
-/** Title and channel decide whether a stored vector is still current. */
+/** The text that is embedded decides whether a stored vector is still current. */
 function videoHash(video: Video): string {
-  return textHash(`${video.title}\n${video.channel}`);
+  return textHash(embeddingText(video));
 }
 
-/** The packed vectors that are still valid for these videos. */
-export function validVectors(
+/**
+ * The packed vectors for these videos, and which of them were made from a text that has
+ * changed since. Outdated ones still place the video until the person updates the map.
+ */
+export function storedVectors(
   videos: Video[],
   cache: EmbeddingCache | null,
   models: string[]
-): Record<string, string> {
-  const result: Record<string, string> = {};
-  if (!cache || !cacheFits(cache, models)) return result;
+): { vectors: Record<string, string>; outdated: string[] } {
+  const vectors: Record<string, string> = {};
+  const outdated: string[] = [];
+  if (!cache || !cacheFits(cache, models)) return { vectors, outdated };
   for (const video of videos) {
     const entry = cache.vectors[video.id];
-    if (entry && entry.h === videoHash(video)) result[video.id] = entry.v;
+    if (!entry) continue;
+    vectors[video.id] = entry.v;
+    if (entry.h !== videoHash(video)) outdated.push(video.id);
   }
-  return result;
+  return { vectors, outdated };
 }
 
 export async function requestEmbeddings(params: {

@@ -6,6 +6,7 @@ import {
   buildMapLayout,
   defaultOpenRouterSettings,
   maxGoalRelevance,
+  UNMATCHED_NAME,
   unpackVector,
   videoLane,
   MapIsland,
@@ -349,7 +350,11 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     }
     const wx = (e.offsetX - camera.x) / camera.scale;
     const wy = (e.offsetY - camera.y) / camera.scale;
-    const island = layout.islands.find((i) => Math.hypot(i.x - wx, i.y - wy) <= i.radius + 12);
+    const island = layout.islands.find((i) =>
+      i.area
+        ? Math.abs(i.x - wx) <= i.area.width / 2 && Math.abs(i.y - wy) <= i.area.height / 2
+        : Math.hypot(i.x - wx, i.y - wy) <= i.radius + 12
+    );
     if (island) showIsland(island.index);
   });
   canvas.addEventListener('pointerleave', () => {
@@ -496,6 +501,8 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     lanePill.style.setProperty('--lane', LANE_COLORS[lane]);
     pills.append(lanePill);
     if (score?.theme) pills.append(el('span', 'pill', score.theme));
+    const near = layout.neighbors.get(video.id) ?? [];
+    if (near.length === 0) pills.append(el('span', 'pill', UNMATCHED_NAME));
 
     const parts: Node[] = [media, el('h2', '', video.title), el('div', 'meta', details(video)), pills];
     if (score) {
@@ -516,7 +523,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     );
 
     const list = el('div', 'closest');
-    for (const { id } of layout.neighbors.get(video.id) ?? []) {
+    for (const { id } of near) {
       const other = videos.get(id);
       if (!other) continue;
       const row = button('closest-row', '', () => select(id));
@@ -528,7 +535,12 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       row.append(thumbnail(id, ''), text);
       list.append(row);
     }
-    parts.push(el('h3', '', 'Closest videos'), list);
+    parts.push(
+      el('h3', '', 'Closest videos'),
+      near.length > 0
+        ? list
+        : el('p', 'no-match', 'Nothing in your list is close enough to this video.')
+    );
     panel.replaceChildren(...parts);
     panel.scrollTop = 0;
   };
@@ -675,6 +687,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     data.embeddingProvider === 'gemini' ? 'Google Gemini' : 'OpenRouter';
   const mapped = () => Object.keys(data.vectors).length;
   const missing = () => data.videos.length - mapped();
+  const upToDate = () => mapped() - data.outdated.length;
 
   const showNotice = (
     kind: 'card' | 'banner',
@@ -712,7 +725,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
         'No videos yet',
         'Read your Watch Later list in the side panel, then come back to this tab.'
       );
-    } else if (missing() > 0 && !data.hasApiKey) {
+    } else if (upToDate() < data.videos.length && !data.hasApiKey) {
       showNotice(
         layout ? 'banner' : 'card',
         'Add an API key',
@@ -730,6 +743,16 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       showNotice('card', 'Build your map', sent + cost, [
         button('primary', 'Build map', () => void build()),
       ]);
+    } else if (data.outdated.length > 0) {
+      const count = data.outdated.length;
+      showNotice(
+        'banner',
+        count === 1 ? '1 video has a new description or title' : `${count} videos have new descriptions or titles`,
+        `Update ${count === 1 ? 'it' : 'them'} to place ${count === 1 ? 'it' : 'them'} again.${
+          missing() > 0 ? ` This also adds ${missing()} not on the map yet.` : ''
+        } Sends the title, channel and description to ${providerName()}.`,
+        [button('primary', 'Update map', () => void build())]
+      );
     } else if (missing() > 0) {
       const one = missing() === 1;
       showNotice(
@@ -780,7 +803,10 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
         }))
       : [];
     byId = new Map(dots.map((d) => [d.id, d]));
-    terrain = layout ? paintTerrain(layout, dots) : null;
+    // Terrain shows how dense a topic is, which means nothing for unrelated videos.
+    terrain = layout
+      ? paintTerrain(layout, dots.filter((d) => !layout!.islands[layout!.points.get(d.id)!.island].area))
+      : null;
     root.classList.toggle('has-map', Boolean(layout));
 
     labels.replaceChildren(
@@ -815,7 +841,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     if (building) return;
     building = true;
     stopRequested = false;
-    let done = mapped();
+    let done = upToDate();
     let total = data.videos.length;
     let retries = 0;
     let failure: string | null = null;
@@ -865,7 +891,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     if (failure) {
       showNotice(
         layout ? 'banner' : 'card',
-        `Stopped at ${mapped()} of ${data.videos.length} videos`,
+        `Stopped at ${upToDate()} of ${data.videos.length} videos`,
         failure,
         [button('primary', 'Try again', () => void build())]
       );

@@ -11,6 +11,7 @@ import {
   ScoringProvider,
   Settings,
   Video,
+  VideoDetails,
 } from '../core';
 import { sanitizeApiKey } from './openrouter';
 import type { EmbeddingCache } from './embeddings';
@@ -30,6 +31,8 @@ export interface RuntimeStateEntry {
   rateLimited?: boolean;
   lastError?: string;
   notOnWatchLater?: boolean;
+  /** Why the last list read could not get descriptions. The list itself is fine. */
+  detailsWarning?: string;
 }
 
 const KEYS = {
@@ -40,6 +43,8 @@ const KEYS = {
   API_KEY: 'openRouterApiKey',
   OPENROUTER_API_KEY: 'openRouterApiKey',
   GEMINI_API_KEY: 'geminiApiKey',
+  YOUTUBE_API_KEY: 'youtubeApiKey',
+  VIDEO_DETAILS: 'videoDetails',
   VIDEOS: 'lastReadVideos',
   RUNTIME_STATE: 'runtimeState',
   EMBEDDINGS: 'embeddingCache',
@@ -74,6 +79,27 @@ export class ScoreStore {
 
   async saveVideos(videos: Video[]): Promise<void> {
     await this.storage.set({ [KEYS.VIDEOS]: videos });
+  }
+
+  /** Kept apart from the videos, which every list read replaces. */
+  async getVideoDetails(): Promise<Record<string, VideoDetails>> {
+    const res = await this.storage.get(KEYS.VIDEO_DETAILS);
+    return (res[KEYS.VIDEO_DETAILS] as Record<string, VideoDetails>) ?? {};
+  }
+
+  async saveVideoDetails(details: Record<string, VideoDetails>): Promise<void> {
+    await this.storage.set({ [KEYS.VIDEO_DETAILS]: details });
+  }
+
+  async getYouTubeApiKey(): Promise<string> {
+    const res = await this.storage.get(KEYS.YOUTUBE_API_KEY);
+    const key = res[KEYS.YOUTUBE_API_KEY];
+    return typeof key === 'string' ? sanitizeApiKey(key) : '';
+  }
+
+  /** An empty key removes the saved one. */
+  async setYouTubeApiKey(apiKey: string): Promise<void> {
+    await this.storage.set({ [KEYS.YOUTUBE_API_KEY]: sanitizeApiKey(apiKey) });
   }
 
   async getEmbeddingCache(): Promise<EmbeddingCache | null> {

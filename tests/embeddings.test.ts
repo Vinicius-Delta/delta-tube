@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { embedNextBatch, embeddingSource, validVectors } from '../src/background/embeddings';
+import { embedNextBatch, embeddingSource, storedVectors } from '../src/background/embeddings';
 import { ScoreStore, StorageLike } from '../src/background/storage';
-import { Video } from '../src/core';
+import { textHash, Video } from '../src/core';
 
 function createMockStorage(): StorageLike {
   const data: Record<string, unknown> = {};
@@ -52,8 +52,9 @@ describe('embeddings', () => {
     expect((await embedNextBatch(store, ok)).done).toBe(70);
     expect(sent.map((s) => s.input.length)).toEqual([64, 6]);
     const { models } = await embeddingSource(store);
-    const vectors = validVectors(videos, await store.getEmbeddingCache(), models);
+    const { vectors, outdated } = storedVectors(videos, await store.getEmbeddingCache(), models);
     expect(Object.keys(vectors).length).toBe(70);
+    expect(outdated).toEqual([]);
   });
 
   it('uses the chosen model, then redoes the whole list with the next one', async () => {
@@ -72,7 +73,9 @@ describe('embeddings', () => {
     // It then carries on with the fallback, and those vectors stay valid.
     expect((await embedNextBatch(store, broken)).done).toBe(70);
     const { models } = await embeddingSource(store);
-    expect(Object.keys(validVectors(videos, await store.getEmbeddingCache(), models)).length).toBe(70);
+    const { vectors, outdated } = storedVectors(videos, await store.getEmbeddingCache(), models);
+    expect(Object.keys(vectors).length).toBe(70);
+    expect(outdated).toEqual([]);
   });
 
   it('starts over when another model is chosen, even one that was a fallback', async () => {
@@ -82,7 +85,7 @@ describe('embeddings', () => {
     const settings = await store.getSettings();
     await store.saveSettings({ ...settings, embeddingModel: 'qwen/qwen3-embedding-8b' });
     const { models } = await embeddingSource(store);
-    expect(validVectors(videos, await store.getEmbeddingCache(), models)).toEqual({});
+    expect(storedVectors(videos, await store.getEmbeddingCache(), models).vectors).toEqual({});
     await embedNextBatch(store, ok);
     expect(sent[sent.length - 1].model).toBe('qwen/qwen3-embedding-8b');
   });
@@ -104,6 +107,31 @@ describe('embeddings', () => {
     expect(sent[1]).toMatchObject({ provider: { zdr: true } });
     await store.saveEmbeddingCache({ model: 'none', vectors: {} });
     await expect(embedNextBatch(store, fetchFn(() => 404))).rejects.toThrow(/Zero data retention/);
+  });
+
+  it('keeps vectors made before descriptions, and renews only the videos whose text changed', async () => {
+    const { store, sent, fetchFn } = await setup();
+    const ok = fetchFn(() => 200);
+    // The hash used before descriptions counted: title and channel.
+    await store.saveEmbeddingCache({
+      model: 'baai/bge-m3',
+      vectors: Object.fromEntries(
+        videos.map((v) => [v.id, { h: textHash(`${v.title}\n${v.channel}`), v: 'AAAA' }])
+      ),
+    });
+    expect((await embedNextBatch(store, ok)).done).toBe(70);
+    expect(sent).toEqual([]);
+
+    const described = videos.map((v) => (v.id === 'v3' ? { ...v, descriptionExcerpt: 'New' } : v));
+    await store.saveVideos(described);
+    const { models } = await embeddingSource(store);
+    const stored = storedVectors(described, await store.getEmbeddingCache(), models);
+    expect(stored.outdated).toEqual(['v3']);
+    expect(Object.keys(stored.vectors).length).toBe(70);
+
+    await embedNextBatch(store, ok);
+    expect(sent.map((s) => s.input)).toEqual([['Video 3\nCh\nNew']]);
+    expect(storedVectors(described, await store.getEmbeddingCache(), models).outdated).toEqual([]);
   });
 
   it('keeps an emptied fallback list empty', async () => {

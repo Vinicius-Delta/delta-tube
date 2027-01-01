@@ -10,6 +10,7 @@ import {
   ScoringProvider,
   Settings,
   Video,
+  withDetails,
 } from '../core';
 import {
   MissingApiKeyError,
@@ -28,8 +29,9 @@ import {
   embedNextBatch,
   EmbeddingError,
   embeddingSource,
-  validVectors,
+  storedVectors,
 } from './embeddings';
+import { refreshDetails, testYouTubeKey } from './youtube';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
 
 export interface PrioritizerStatus {
@@ -51,6 +53,10 @@ export interface PrioritizerStatus {
   maskedGeminiApiKey?: string;
   hasOpenRouterKey?: boolean;
   hasGeminiKey?: boolean;
+  hasYouTubeKey?: boolean;
+  maskedYouTubeKey?: string;
+  /** Why the last list read could not get descriptions. */
+  detailsWarning?: string;
   preview: QueueResult | null;
   modelScores: Record<string, ScoreRecord>;
   effectiveScores: Record<string, ScoreRecord>;
@@ -72,6 +78,8 @@ export interface MapData {
   hasApiKey: boolean;
   /** Packed embedding per video id, only for videos that already have one. */
   vectors: Record<string, string>;
+  /** Videos whose title, channel or description changed after their embedding was made. */
+  outdated: string[];
 }
 
 export interface TabMessenger {
@@ -155,6 +163,7 @@ export class BackgroundOrchestrator {
     const apiKey = await this.store.getActiveApiKey();
     const openRouterApiKey = await this.store.getOpenRouterApiKey();
     const geminiApiKey = await this.store.getGeminiApiKey();
+    const youtubeApiKey = await this.store.getYouTubeApiKey();
     const currentHash = goalsHash(settings.goals);
 
     const modelScores = await this.store.getValidScores(settings.goals);
@@ -198,6 +207,9 @@ export class BackgroundOrchestrator {
       maskedApiKey: maskApiKey(apiKey),
       hasOpenRouterKey: Boolean(openRouterApiKey),
       hasGeminiKey: Boolean(geminiApiKey),
+      hasYouTubeKey: Boolean(youtubeApiKey),
+      maskedYouTubeKey: maskApiKey(youtubeApiKey),
+      detailsWarning: runtimeState.detailsWarning,
       maskedOpenRouterApiKey: maskApiKey(openRouterApiKey),
       maskedGeminiApiKey: maskApiKey(geminiApiKey),
       preview,
@@ -237,7 +249,7 @@ export class BackgroundOrchestrator {
           embeddingProvider: source.provider,
           embeddingModel: source.models[0],
           hasApiKey: Boolean(source.apiKey),
-          vectors: validVectors(videos, await this.store.getEmbeddingCache(), source.models),
+          ...storedVectors(videos, await this.store.getEmbeddingCache(), source.models),
         };
         return { ok: true, data };
       }
@@ -271,10 +283,16 @@ export class BackgroundOrchestrator {
           return { ok: false, error: lastError, state };
         }
         const videos = (resp.videos as Video[]) ?? [];
-        await this.store.saveVideos(videos);
+        const { details, warning } = await refreshDetails(
+          this.store,
+          this.client.getFetchFn(),
+          videos.map((v) => v.id)
+        );
+        await this.store.saveVideos(withDetails(videos, details));
         await this.store.saveRuntimeState({
           notOnWatchLater: false,
           lastError: undefined,
+          detailsWarning: warning,
         });
         const state = await this.getStatusAndPreview();
         return { ok: true, state };
@@ -438,6 +456,24 @@ export class BackgroundOrchestrator {
         });
         const state = await this.getStatusAndPreview();
         return { ok: true, state };
+      }
+
+      case 'SAVE_YOUTUBE_KEY': {
+        await this.store.setYouTubeApiKey(String(message.apiKey ?? ''));
+        await this.store.saveRuntimeState({ detailsWarning: undefined });
+        return { ok: true, state: await this.getStatusAndPreview() };
+      }
+
+      case 'TEST_YOUTUBE_KEY': {
+        const key = await this.store.getYouTubeApiKey();
+        if (!key) return { ok: false, error: 'Add a YouTube API key first.' };
+        try {
+          await testYouTubeKey(this.client.getFetchFn(), key);
+          await this.store.saveRuntimeState({ detailsWarning: undefined });
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
       }
 
       case 'TEST_API_KEY': {

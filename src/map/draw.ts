@@ -165,6 +165,23 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState): voi
     );
   }
 
+  for (const { x, y, area } of layout.islands) {
+    if (!area) continue;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.roundRect(
+      sx(x - area.width / 2),
+      sy(y - area.height / 2),
+      area.width * camera.scale,
+      area.height * camera.scale,
+      12
+    );
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
   ctx.lineWidth = 0.8;
   ctx.strokeStyle = 'rgba(255,255,255,0.16)';
   ctx.beginPath();

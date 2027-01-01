@@ -52,6 +52,30 @@ const sampleVideos: Video[] = [
   },
 ];
 
+describe('Descriptions that could not be fetched', () => {
+  it('shows the reason without calling the list read a failure', async () => {
+    const container = document.createElement('div');
+    const store = new ScoreStore(createMockStorage());
+    await store.saveVideos(sampleVideos);
+    await store.saveRuntimeState({ detailsWarning: 'The quota is used up.' });
+    const getState = () => new BackgroundOrchestrator(store).getStatusAndPreview();
+    await mountSidePanel(container, {
+      getState,
+      readList: async () => ({ ok: true, state: await getState() }),
+      scorePending: async () => ({ ok: true, state: await getState() }),
+      changeMode: getState,
+      saveOverride: getState,
+      clearOverride: getState,
+      applyQueue: async () => ({ ok: true, state: await getState() }),
+      cancelApply: async () => {},
+      openOptions: () => {},
+    });
+    expect(container.querySelector('#details-warning')?.textContent).toContain('The quota is used up.');
+    expect(container.querySelector('#error-banner')).toBeNull();
+    expect(container.querySelector('#total-count')?.textContent).toBe('3');
+  });
+});
+
 describe('Export list as JSON', () => {
   it('is disabled with no list, then downloads videos, scores and goals without API keys', async () => {
     const container = document.createElement('div');
