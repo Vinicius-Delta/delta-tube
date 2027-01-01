@@ -136,6 +136,17 @@ export class ScoreStore {
         ? mergedFallbacks
         : [...providerDefaults.fallbackModels];
 
+    // OpenRouter ids are "vendor/model"; Gemini ids have no slash.
+    const fitsEmbedding = (m: string) => m.includes('/') === (provider === 'openrouter');
+    const embeddingModel =
+      saved?.embeddingModel && fitsEmbedding(saved.embeddingModel)
+        ? saved.embeddingModel
+        : providerDefaults.embeddingModel;
+    // A list the person emptied stays empty; only a missing one takes the defaults.
+    const embeddingFallbackModels = saved?.embeddingFallbackModels
+      ? saved.embeddingFallbackModels.filter(fitsEmbedding)
+      : [...providerDefaults.embeddingFallbackModels];
+
     const queuePriority = saved?.queuePriority ?? defaultSettings.queuePriority;
     const inspiringThreshold =
       typeof saved?.inspiringThreshold === 'number'
@@ -151,6 +162,9 @@ export class ScoreStore {
       primaryModel,
       goals: saved?.goals ? [...saved.goals] : [...defaultSettings.goals],
       fallbackModels,
+      embeddingModel,
+      embeddingFallbackModels,
+      requireZdr: saved?.requireZdr === true,
     };
   }
 

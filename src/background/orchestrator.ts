@@ -18,7 +18,11 @@ import {
   ScoringRunProgress,
   generateGoalCopilotReply,
   GoalCopilotMessage,
+  isModelCompatibleWithProvider,
+  ModelUnavailableError,
+  ZDR_HINT,
 } from './openrouter';
+import { suggestGoalsFromList } from './goal-suggestions';
 import { ScoreStore, LEGACY_REMOVED_MODELS } from './storage';
 import {
   embedNextBatch,
@@ -61,8 +65,9 @@ export interface MapData {
     Settings,
     'goals' | 'relevanceThreshold' | 'inspiringThreshold' | 'funThreshold'
   >;
-  /** Provider the map's embeddings come from, which can differ from the scoring one. */
+  /** Provider and chosen model of the map's embeddings. */
   embeddingProvider: ScoringProvider;
+  embeddingModel: string;
   /** Whether there is a key for the embedding provider. */
   hasApiKey: boolean;
   /** Packed embedding per video id, only for videos that already have one. */
@@ -230,12 +235,9 @@ export class BackgroundOrchestrator {
             funThreshold: settings.funThreshold,
           },
           embeddingProvider: source.provider,
+          embeddingModel: source.models[0],
           hasApiKey: Boolean(source.apiKey),
-          vectors: validVectors(
-            videos,
-            await this.store.getEmbeddingCache(),
-            source.provider
-          ),
+          vectors: validVectors(videos, await this.store.getEmbeddingCache(), source.models),
         };
         return { ok: true, data };
       }
@@ -547,6 +549,8 @@ export class BackgroundOrchestrator {
           ? (message.history as GoalCopilotMessage[])
           : [];
 
+        // The switch on the page counts at once, even before it is saved.
+        const zdr = settings.requireZdr || message.requireZdr === true;
         try {
           const data = await generateGoalCopilotReply({
             client: this.client,
@@ -556,13 +560,52 @@ export class BackgroundOrchestrator {
             userMessage,
             history,
             provider,
+            zdr,
           });
           return { ok: true, data };
         } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          const noZdrProvider =
+            zdr && err instanceof ModelUnavailableError && err.status === 404;
+          return { ok: false, error: noZdrProvider ? `${ZDR_HINT} ${error}` : error };
+        }
+      }
+
+      case 'GOAL_SUGGEST_MESSAGE': {
+        const settings = await this.store.getSettings();
+        const provider = settings.provider;
+        const apiKey = await this.store.getActiveApiKey();
+        if (!apiKey) {
+          return { ok: false, error: 'No API key configured. Add one under AI and models.' };
+        }
+        const videos = Array.from(
+          new Map((await this.store.getVideos()).map((v) => [v.id, v])).values()
+        );
+        if (videos.length === 0) {
           return {
             ok: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: 'No videos collected yet. Press Read Watch Later List in the side panel.',
           };
+        }
+        const models = [...new Set([settings.primaryModel, ...settings.fallbackModels])].filter(
+          (m) => isModelCompatibleWithProvider(m, provider)
+        );
+        try {
+          const data = await suggestGoalsFromList({
+            client: this.client,
+            apiKey,
+            models,
+            videos,
+            currentGoals: Array.isArray(message.currentGoals)
+              ? (message.currentGoals as Goal[])
+              : settings.goals,
+            exclude: Array.isArray(message.exclude) ? (message.exclude as string[]) : [],
+            provider,
+            zdr: settings.requireZdr || message.requireZdr === true,
+          });
+          return { ok: true, data };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
       }
 

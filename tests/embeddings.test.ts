@@ -51,14 +51,65 @@ describe('embeddings', () => {
     expect((await embedNextBatch(store, ok)).done).toBe(70);
     expect((await embedNextBatch(store, ok)).done).toBe(70);
     expect(sent.map((s) => s.input.length)).toEqual([64, 6]);
-    const vectors = validVectors(videos, await store.getEmbeddingCache(), 'openrouter');
+    const { models } = await embeddingSource(store);
+    const vectors = validVectors(videos, await store.getEmbeddingCache(), models);
     expect(Object.keys(vectors).length).toBe(70);
   });
 
-  it('moves to the next model only when one is not found', async () => {
-    const { store, fetchFn } = await setup();
-    const result = await embedNextBatch(store, fetchFn((m) => (m.startsWith('openai') ? 404 : 200)));
-    expect(result.model.startsWith('qwen')).toBe(true);
+  it('uses the chosen model, then redoes the whole list with the next one', async () => {
+    const { store, sent, fetchFn } = await setup();
+    await embedNextBatch(store, fetchFn(() => 200));
+    expect(sent[0].model).toBe('baai/bge-m3');
+
+    const broken = fetchFn((m) => (m === 'baai/bge-m3' ? 404 : 200));
+    const result = await embedNextBatch(store, broken);
+    expect(result.model).toBe('qwen/qwen3-embedding-8b');
+    expect(result.done).toBe(64);
+    const cache = (await store.getEmbeddingCache())!;
+    expect(cache.primary).toBe('baai/bge-m3');
+    expect(Object.keys(cache.vectors).length).toBe(64);
+
+    // It then carries on with the fallback, and those vectors stay valid.
+    expect((await embedNextBatch(store, broken)).done).toBe(70);
+    const { models } = await embeddingSource(store);
+    expect(Object.keys(validVectors(videos, await store.getEmbeddingCache(), models)).length).toBe(70);
+  });
+
+  it('starts over when another model is chosen, even one that was a fallback', async () => {
+    const { store, sent, fetchFn } = await setup();
+    const ok = fetchFn(() => 200);
+    await embedNextBatch(store, ok);
+    const settings = await store.getSettings();
+    await store.saveSettings({ ...settings, embeddingModel: 'qwen/qwen3-embedding-8b' });
+    const { models } = await embeddingSource(store);
+    expect(validVectors(videos, await store.getEmbeddingCache(), models)).toEqual({});
+    await embedNextBatch(store, ok);
+    expect(sent[sent.length - 1].model).toBe('qwen/qwen3-embedding-8b');
+  });
+
+  it('retries a server error once before moving on', async () => {
+    const { store, sent, fetchFn } = await setup();
+    let calls = 0;
+    const result = await embedNextBatch(store, fetchFn(() => (calls++ === 0 ? 503 : 200)));
+    expect(result.model).toBe('baai/bge-m3');
+    expect(sent.length).toBe(2);
+  });
+
+  it('asks for zero data retention only when the setting is on', async () => {
+    const { store, sent, fetchFn } = await setup();
+    await embedNextBatch(store, fetchFn(() => 200));
+    expect(sent[0]).not.toHaveProperty('provider');
+    await store.saveSettings({ ...(await store.getSettings()), requireZdr: true });
+    await embedNextBatch(store, fetchFn(() => 200));
+    expect(sent[1]).toMatchObject({ provider: { zdr: true } });
+    await store.saveEmbeddingCache({ model: 'none', vectors: {} });
+    await expect(embedNextBatch(store, fetchFn(() => 404))).rejects.toThrow(/Zero data retention/);
+  });
+
+  it('keeps an emptied fallback list empty', async () => {
+    const { store } = await setup();
+    await store.saveSettings({ ...(await store.getSettings()), embeddingFallbackModels: [] });
+    expect((await embeddingSource(store)).models).toEqual(['baai/bge-m3']);
   });
 
   it('reports a rate limit and keeps what was already saved', async () => {
@@ -71,19 +122,22 @@ describe('embeddings', () => {
   it('reports every model that is gone, not only the last one', async () => {
     const { store, fetchFn } = await setup();
     await expect(embedNextBatch(store, fetchFn(() => 404))).rejects.toThrow(
-      /text-embedding-3-small.*qwen3-embedding-8b.*Gemini/s
+      /bge-m3.*qwen3-embedding-8b.*titan-embed-text-v2/s
     );
   });
 
-  it('explains missing OpenRouter credits and offers the free option', async () => {
+  it('explains missing OpenRouter credits without trying the other models', async () => {
     const { store, fetchFn } = await setup();
-    await expect(embedNextBatch(store, fetchFn(() => 402))).rejects.toThrow(/no credits.*Gemini/s);
+    await expect(embedNextBatch(store, fetchFn(() => 402))).rejects.toThrow(/no credits/);
   });
 
-  it('uses a saved Gemini key even when scoring is on OpenRouter', async () => {
+  it('uses the provider and key chosen for scoring', async () => {
     const { store } = await setup();
     await store.setGeminiApiKey('AIzaSyTEST');
-    expect((await embeddingSource(store)).provider).toBe('gemini');
-    expect((await store.getSettings()).provider).toBe('openrouter');
+    expect((await embeddingSource(store)).provider).toBe('openrouter');
+    await store.saveSettings({ ...(await store.getSettings()), provider: 'gemini' });
+    const source = await embeddingSource(store);
+    expect(source).toMatchObject({ provider: 'gemini', apiKey: 'AIzaSyTEST', zdr: false });
+    expect(source.models).toEqual(['gemini-embedding-001']);
   });
 });

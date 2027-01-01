@@ -37,6 +37,9 @@ export class ModelUnavailableError extends Error {
 
 export type FetchLike = typeof fetch;
 
+export const ZDR_HINT =
+  'No model answered with zero data retention required. Turn it off in Options (Privacy) or pick a model that has a zero-retention provider.';
+
 export interface OpenRouterClientOptions {
   fetchFn?: FetchLike;
   /** Minimum delay in ms between consecutive requests (default: 3100ms for OpenRouter, 4100ms for Gemini) */
@@ -151,6 +154,8 @@ export class OpenRouterClient {
     provider?: ScoringProvider;
     endpointUrl?: string;
     minIntervalMs?: number;
+    /** Route only to providers with zero data retention. Ignored for Gemini. */
+    zdr?: boolean;
   }): Promise<string> {
     const trimmedKey = sanitizeApiKey(params.apiKey);
     const provider: ScoringProvider =
@@ -188,6 +193,10 @@ export class OpenRouterClient {
 
     if (params.useJsonMode !== false) {
       body.response_format = { type: 'json_object' };
+    }
+
+    if (params.zdr && provider === 'openrouter') {
+      body.provider = { zdr: true };
     }
 
     const timeoutMs = params.timeoutMs ?? 60000;
@@ -436,6 +445,7 @@ export async function runScoringJob(params: {
     }
   }
 
+  const zdr = settings.requireZdr && provider === 'openrouter';
   const pending = await store.getPendingVideos(videos, goals);
   const newlyScored: ScoreRecord[] = [];
   const markedUnscored: string[] = [];
@@ -460,6 +470,7 @@ export async function runScoringJob(params: {
           user,
           provider,
           signal,
+          zdr,
         });
         activeModelIndex = i;
         return res;
@@ -485,6 +496,13 @@ export async function runScoringJob(params: {
         lastError = err;
         // Continue to next fallback model
       }
+    }
+    if (zdr && lastError instanceof ModelUnavailableError && lastError.status === 404) {
+      throw new ModelUnavailableError(
+        lastError.model,
+        404,
+        `${ZDR_HINT} ${lastError.message}`
+      );
     }
     throw (
       lastError ??
@@ -643,6 +661,7 @@ export async function generateGoalCopilotReply(params: {
   userMessage: string;
   history?: GoalCopilotMessage[];
   provider?: ScoringProvider;
+  zdr?: boolean;
 }): Promise<GoalCopilotResult> {
   const currentGoalsJson = JSON.stringify(params.currentGoals, null, 2);
 
@@ -687,6 +706,7 @@ Instructions:
     user: userPrompt,
     useJsonMode: true,
     provider: params.provider,
+    zdr: params.zdr,
   });
 
   let clean = raw.trim();

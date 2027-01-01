@@ -9,7 +9,7 @@
 import { maxGoalRelevance, isEligibleForFun, isEligibleForInspiring } from './sequencer';
 import { Goal, ScoreRecord, Settings, Video } from './types';
 
-export const EMBEDDING_DIMS = 512;
+export const EMBEDDING_DIMS = 1024;
 
 export type MapLane = 'useful' | 'inspiring' | 'fun' | 'none';
 
@@ -67,8 +67,8 @@ export function textHash(text: string): string {
 }
 
 /**
- * Truncates a vector and stores it as base64 int8, about 700 characters per video,
- * so a few thousand videos fit comfortably in extension storage.
+ * Truncates a vector and stores it as base64 int8, at most about 1,400 characters per
+ * video, so a few thousand videos fit in extension storage.
  */
 export function packVector(values: ArrayLike<number>): string {
   const n = Math.min(values.length, EMBEDDING_DIMS);

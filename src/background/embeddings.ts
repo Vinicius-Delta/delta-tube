@@ -2,12 +2,6 @@ import { embeddingText, packVector, ScoringProvider, textHash, Video } from '../
 import { FetchLike, MissingApiKeyError, sanitizeApiKey } from './openrouter';
 import { ScoreStore } from './storage';
 
-export const GEMINI_EMBEDDING_MODELS = ['gemini-embedding-001'];
-/** Paid models: OpenRouter's embedding list had no free one on 2026-12-31. */
-export const OPENROUTER_EMBEDDING_MODELS = [
-  'openai/text-embedding-3-small',
-  'qwen/qwen3-embedding-8b',
-];
 export const EMBEDDING_BATCH_SIZE: Record<ScoringProvider, number> = {
   gemini: 50,
   openrouter: 64,
@@ -16,6 +10,8 @@ export const EMBEDDING_BATCH_SIZE: Record<ScoringProvider, number> = {
 export interface EmbeddingCache {
   /** Vectors from different models cannot be compared, so the cache holds one model. */
   model: string;
+  /** The chosen model when these were built; differs from `model` after a fallback. */
+  primary?: string;
   vectors: Record<string, { h: string; v: string }>;
 }
 
@@ -32,23 +28,34 @@ export class EmbeddingError extends Error {
   }
 }
 
-/**
- * Which key the map uses. Gemini has a free tier, so a saved Gemini key wins even
- * when scoring runs on OpenRouter. The two choices are independent.
- */
-export async function embeddingSource(
-  store: ScoreStore
-): Promise<{ provider: ScoringProvider; apiKey: string }> {
-  const gemini = await store.getGeminiApiKey();
-  if (gemini) return { provider: 'gemini', apiKey: gemini };
-  return { provider: 'openrouter', apiKey: await store.getOpenRouterApiKey() };
+export interface EmbeddingSource {
+  provider: ScoringProvider;
+  apiKey: string;
+  /** The chosen model first, then its fallbacks. */
+  models: string[];
+  zdr: boolean;
 }
 
-const FREE_OPTION =
-  'Or save a free Gemini API key in Options: the map uses it, and scoring can stay on OpenRouter.';
+/** The map uses the same provider and key as scoring, with its own models. */
+export async function embeddingSource(store: ScoreStore): Promise<EmbeddingSource> {
+  const settings = await store.getSettings();
+  const provider = settings.provider;
+  return {
+    provider,
+    apiKey: await store.getApiKey(provider),
+    models: [...new Set([settings.embeddingModel, ...settings.embeddingFallbackModels])],
+    zdr: settings.requireZdr && provider === 'openrouter',
+  };
+}
 
-export function embeddingModels(provider: ScoringProvider): string[] {
-  return provider === 'gemini' ? GEMINI_EMBEDDING_MODELS : OPENROUTER_EMBEDDING_MODELS;
+/**
+ * Whether stored vectors belong to the current choice: built by the chosen model,
+ * or by a fallback that took over from that same choice.
+ */
+function cacheFits(cache: EmbeddingCache, models: string[]): boolean {
+  return (
+    cache.model === models[0] || (cache.primary === models[0] && models.includes(cache.model))
+  );
 }
 
 /** Title and channel decide whether a stored vector is still current. */
@@ -60,10 +67,10 @@ function videoHash(video: Video): string {
 export function validVectors(
   videos: Video[],
   cache: EmbeddingCache | null,
-  provider: ScoringProvider
+  models: string[]
 ): Record<string, string> {
   const result: Record<string, string> = {};
-  if (!cache || !embeddingModels(provider).includes(cache.model)) return result;
+  if (!cache || !cacheFits(cache, models)) return result;
   for (const video of videos) {
     const entry = cache.vectors[video.id];
     if (entry && entry.h === videoHash(video)) result[video.id] = entry.v;
@@ -78,6 +85,7 @@ export async function requestEmbeddings(params: {
   model: string;
   texts: string[];
   timeoutMs?: number;
+  zdr?: boolean;
 }): Promise<number[][]> {
   const { fetchFn, provider, model, texts } = params;
   const apiKey = sanitizeApiKey(params.apiKey);
@@ -99,7 +107,12 @@ export async function requestEmbeddings(params: {
           outputDimensionality: 512,
         })),
       }
-    : { model, input: texts, encoding_format: 'float' };
+    : {
+        model,
+        input: texts,
+        encoding_format: 'float',
+        ...(params.zdr ? { provider: { zdr: true } } : {}),
+      };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), params.timeoutMs ?? 60000);
@@ -148,29 +161,30 @@ export async function requestEmbeddings(params: {
   return vectors;
 }
 
+/** Failures that another model would hit too, so the fallbacks are not tried. */
+const ACCOUNT_ERRORS = new Set([401, 402, 403, 429]);
+
 /**
  * Embeds the next batch of videos that have no current vector and saves it.
  * One batch per call keeps the service worker's work short and lets the map page
  * show progress, stop, or resume after a rate limit without losing anything.
+ * When a model fails, the next one redoes the whole list: vectors are never mixed.
  */
 export async function embedNextBatch(
   store: ScoreStore,
   fetchFn: FetchLike
 ): Promise<EmbedBatchResult> {
-  const { provider, apiKey } = await embeddingSource(store);
+  const { provider, apiKey, models: chosen, zdr } = await embeddingSource(store);
   if (!apiKey) throw new MissingApiKeyError(provider);
 
   const videos = await store.getVideos();
-  const cache = await store.getEmbeddingCache();
-  const all = embeddingModels(provider);
-  const models =
-    cache && all.includes(cache.model)
-      ? [cache.model, ...all.filter((m) => m !== cache.model)]
-      : all;
+  const stored = await store.getEmbeddingCache();
+  const cache = stored && cacheFits(stored, chosen) ? stored : null;
+  // Carry on with the model that built the cache, so a fallback does not start over.
+  const models = cache ? [cache.model, ...chosen.filter((m) => m !== cache.model)] : chosen;
 
-  const gone: string[] = [];
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
+  const failures: EmbeddingError[] = [];
+  for (const model of models) {
     const vectors = cache?.model === model ? { ...cache.vectors } : {};
     const pending = videos.filter((v) => vectors[v.id]?.h !== videoHash(v));
     if (pending.length === 0) {
@@ -178,38 +192,40 @@ export async function embedNextBatch(
     }
 
     const batch = pending.slice(0, EMBEDDING_BATCH_SIZE[provider]);
-    let values: number[][];
-    try {
-      values = await requestEmbeddings({
+    const request = () =>
+      requestEmbeddings({
         fetchFn,
         provider,
         apiKey,
         model,
+        zdr,
         texts: batch.map((v) => embeddingText(v) || v.id),
+      });
+    let values: number[][];
+    try {
+      values = await request().catch((err) => {
+        // One more try for a server hiccup, before paying to redo the list elsewhere.
+        if (err instanceof EmbeddingError && err.status >= 500) return request();
+        throw err;
       });
     } catch (err) {
       if (!(err instanceof EmbeddingError)) throw err;
-      // Only a model that is gone (or blocked for this account) moves to the next one.
-      if (err.status === 404) {
-        // Keep every model's answer, so the last one does not hide the others.
-        gone.push(err.message);
-        if (i < models.length - 1) continue;
-        const hint = provider === 'openrouter' ? ` ${FREE_OPTION}` : '';
-        throw new EmbeddingError(`No embedding model answered. ${gone.join(' ')}${hint}`, 404);
-      }
       if (err.status === 402) {
         throw new EmbeddingError(
-          `Your OpenRouter account has no credits for this paid model. Add credits on openrouter.ai. ${FREE_OPTION}`,
+          'Your OpenRouter account has no credits for this paid model. Add credits on openrouter.ai.',
           402
         );
       }
-      throw err;
+      if (ACCOUNT_ERRORS.has(err.status)) throw err;
+      // Keep every model's answer, so the last one does not hide the others.
+      failures.push(err);
+      continue;
     }
 
     batch.forEach((video, k) => {
       vectors[video.id] = { h: videoHash(video), v: packVector(values[k]) };
     });
-    await store.saveEmbeddingCache({ model, vectors });
+    await store.saveEmbeddingCache({ model, primary: chosen[0], vectors });
     return {
       done: videos.length - pending.length + batch.length,
       total: videos.length,
@@ -217,5 +233,12 @@ export async function embedNextBatch(
     };
   }
 
-  throw new EmbeddingError('No embedding model is available.', 503);
+  const hint =
+    zdr && failures.some((f) => f.status === 404)
+      ? ' Zero data retention is required: turn it off in Options (Privacy) or pick a model that has a zero-retention provider.'
+      : '';
+  throw new EmbeddingError(
+    `No embedding model answered. ${failures.map((f) => f.message).join(' ')}${hint}`,
+    failures[failures.length - 1]?.status ?? 503
+  );
 }

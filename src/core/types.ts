@@ -63,6 +63,11 @@ export interface Settings {
   pacing: ApplyPacing;
   primaryModel: string;
   fallbackModels: string[];
+  /** Model that turns videos into vectors for the map. */
+  embeddingModel: string;
+  embeddingFallbackModels: string[];
+  /** Only use providers with zero data retention (OpenRouter only). */
+  requireZdr: boolean;
 }
 
 export type QueueLane = 'useful' | 'inspiring' | 'fun';
@@ -95,6 +100,8 @@ export const defaultGeminiSettings = {
     'gemini-3.1-pro-preview',
     'gemini-2.5-flash-lite',
   ],
+  embeddingModel: 'gemini-embedding-001',
+  embeddingFallbackModels: [] as string[],
 };
 
 export const defaultOpenRouterSettings = {
@@ -106,6 +113,8 @@ export const defaultOpenRouterSettings = {
     'nvidia/nemotron-3.5-lightning:free',
     'liquid/lfm-2.5-2.6b:free',
   ],
+  embeddingModel: 'baai/bge-m3',
+  embeddingFallbackModels: ['qwen/qwen3-embedding-8b', 'amazon/titan-embed-text-v2'],
 };
 
 export const defaultSettings: Settings = {
@@ -119,6 +128,9 @@ export const defaultSettings: Settings = {
   funThreshold: 6,
   batchSize: 20,
   pacing: 'Moderate',
+  embeddingModel: defaultOpenRouterSettings.embeddingModel,
+  embeddingFallbackModels: defaultOpenRouterSettings.embeddingFallbackModels,
+  requireZdr: false,
   primaryModel: 'openrouter/free',
   fallbackModels: [
     'google/gemma-4-26b-a4b-it:free',

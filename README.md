@@ -37,14 +37,17 @@ DeltaTube scores videos using free LLM models (`:free`) on [OpenRouter](https://
 1. Sign in or create a free account at [https://openrouter.ai](https://openrouter.ai).
 2. Go to **Keys** ([https://openrouter.ai/keys](https://openrouter.ai/keys)) and click **Create Key**.
 3. Copy the key (`sk-or-v1-...`).
-4. Right-click the DeltaTube extension icon -> **Options** (or click **Open Options** from the Side Panel), paste your API key under **Scoring Provider (OpenRouter)**, and click **Save Options**.
+4. Right-click the DeltaTube extension icon -> **Options** (or click **Open Options** from the Side Panel), paste your API key under **AI and models**, and click **Save changes**.
    - Once saved, your key is stored only in `chrome.storage.local` and is shown masked on the Options page.
 
 ---
 
 ## 3. Configuring Goals & Queue Settings
 
-Open the **Options** page to configure:
+The **Options** page has four sections: **Goals**, **AI and models**, **Privacy** and **Queue**.
+- **Goal Copilot:** inside Goals. Ask for changes in your own words, or press **Suggest from my list** to get new goals from the videos you last read. Tick the ones you want (**Suggest more** adds others and keeps your ticks); current goals keep their weights. It uses the scoring model.
+- **AI and models:** provider, API key, scoring model and the embedding model the map uses. Fallbacks and batch size are under **Advanced**. **Reset to recommended models** keeps your saved key.
+- **Zero data retention:** off by default (OpenRouter only). When on, scoring, Goal Copilot and the map only use providers that keep no data, so models without one (often the free ones) fail.
 - **Goals & Weights:** Add one or more goals with a **Name**, a free-text **Description** (used by the LLM to judge relevance on a 0–10 scale), and a **Weight** (defaults to equal weights, displayed as a percentage share of useful watch time).
 - **Mood Mode:**
   - `Focus` (`U U U F` — 75% useful, 25% fun)
@@ -58,7 +61,8 @@ Open the **Options** page to configure:
 ## 4. Privacy & Data-Sharing Note
 
 - When scoring videos, DeltaTube sends **only** video IDs, titles, channel names, duration, short description excerpts (when available), and your goal descriptions to **OpenRouter** and the selected model providers, which may log prompts according to their policies.
-- When you build the map, the title, channel name and short description of each video are sent to Google Gemini if a Gemini key is saved, otherwise to OpenRouter. Thumbnails on the map are loaded from `i.ytimg.com`.
+- When you build the map, the title, channel name and short description of each video are sent to the selected provider. Thumbnails on the map are loaded from `i.ytimg.com`.
+- **Suggest from my list** sends the titles and channel names of the videos you last read (a sample of 500 for longer lists) and your goals to the selected provider.
 - Your OpenRouter API key is kept strictly inside the extension's background service worker and `chrome.storage.local` — it never enters the `youtube.com` page context.
 - No analytics or telemetry. Besides YouTube, only OpenRouter and Google Gemini are contacted.
 
@@ -86,7 +90,7 @@ Open the **Options** page to configure:
 7. **Export the list:**
    - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
 8. **Map:**
-   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding. With a Gemini key saved it uses `gemini-embedding-001` (free tier), whichever provider scores your videos; otherwise it uses `openai/text-embedding-3-small` on OpenRouter, a paid model that needs credits. Vectors are cached, so later only new videos are sent.
+   - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding with the embedding model set in Options, using the same provider and key as scoring. The OpenRouter default, `baai/bge-m3`, is paid (about US$0.01 per million tokens) and needs credits; with Gemini it is `gemini-embedding-001`. If a model fails, the next fallback redoes the whole list, so vectors are never mixed. Vectors are cached, so later only new videos are sent.
    - Islands and positions come from the embeddings only. Each island is named after its most common theme, and dot colours follow the lane scores.
    - Click a video to open it, or an island to see its thumbnails and closest videos.
 9. **Cleanup Candidates:**
@@ -122,10 +126,10 @@ While free models cost nothing, they can be slow or subject to queue delays duri
 | **`google/gemini-2.5-flash`** | Google | **~1.0–1.8s** / batch | < \$0.005 | Ultra-fast throughput and excellent multi-goal relevance discrimination. |
 | **`openai/gpt-4o-mini`** | OpenAI | **~1.5–2.5s** / batch | < \$0.005 | Strict adherence to JSON output structure; rarely requires halving retries. |
 
-To switch, open **Options** -> **2. Scoring Provider (OpenRouter)**:
-- Set **Primary Model ID** to `google/gemini-2.5-flash`.
-- (Optional) Increase **Batch Size** to `25` or `30` to score more videos per round-trip.
-- Click **Save Options**.
+To switch, open **Options** -> **AI and models**:
+- Set **Scoring model** to `google/gemini-2.5-flash`.
+- (Optional) Under **Advanced**, increase **Batch size** to `25` or `30` to score more videos per round-trip.
+- Click **Save changes**.
 
 ---
 

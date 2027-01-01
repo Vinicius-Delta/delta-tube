@@ -4,6 +4,7 @@
  */
 import {
   buildMapLayout,
+  defaultOpenRouterSettings,
   maxGoalRelevance,
   unpackVector,
   videoLane,
@@ -715,15 +716,17 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       showNotice(
         layout ? 'banner' : 'card',
         'Add an API key',
-        'The map compares videos with an AI model. A Gemini key (free tier) or an OpenRouter key works. Add it in Options.',
+        `The map compares videos with an AI model. Add your ${providerName()} API key in Options.`,
         [button('primary', 'Open Options', () => deps.openOptions())]
       );
     } else if (mapped() === 0) {
       const sent = `Sends the title, channel and description of ${data.videos.length} videos to ${providerName()} to place similar videos together. Later, only new videos are sent.`;
       const cost =
-        data.embeddingProvider === 'openrouter'
-          ? ' This uses a paid model and your OpenRouter credits, at about US$0.02 per million tokens: well under 1 cent for a few thousand videos. To use Gemini’s free tier instead, save a Gemini key in Options.'
-          : '';
+        data.embeddingProvider !== 'openrouter'
+          ? ''
+          : data.embeddingModel === defaultOpenRouterSettings.embeddingModel
+            ? ` This uses ${data.embeddingModel}, a paid model, and your OpenRouter credits: about US$0.01 per million tokens, well under 1 cent for a few thousand videos.`
+            : ` If ${data.embeddingModel} is a paid model, this uses your OpenRouter credits.`;
       showNotice('card', 'Build your map', sent + cost, [
         button('primary', 'Build map', () => void build()),
       ]);
