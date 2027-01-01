@@ -30,4 +30,4 @@ Start only after `constellation-map-style` is implemented.
 
 - [x] 5.1 Run the full test suite, the type check and the build, and verify that all pass
 - [x] 5.2 Measure a dive with invented lists of about 140 and 500 videos and an island of 100 or more, and record the result in `design.md`
-- [ ] 5.3 With the user, reload the extension and try the dive with the real list and real thumbnails, and with reduced motion on, adjusting the times if needed
+- [x] 5.3 With the user, reload the extension and try the dive with the real list and real thumbnails, and with reduced motion on, adjusting the times if needed
