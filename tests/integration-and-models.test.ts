@@ -221,6 +221,7 @@ describe('11.1 End-to-end integration check on 120-video Watch Later list', () =
         }
         if (msg.type === 'CONTENT_APPLY_QUEUE') {
           const result = await runApplyLoop({
+            isWatchLater: () => true,
             queueVideoIds: msg.queueVideoIds as string[],
             pacing: 'Fast',
             sleepFn: async () => { },
@@ -235,7 +236,7 @@ describe('11.1 End-to-end integration check on 120-video Watch Later list', () =
         }
         return { ok: true };
       },
-      broadcastEvent() { },
+      sendToTab: async () => ({ ok: true }), broadcastEvent() { },
     });
 
     // 1. Read 120-item Watch Later list

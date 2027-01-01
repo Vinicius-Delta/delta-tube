@@ -418,6 +418,7 @@ describe('6.4 Apply loop: reverse order, pacing jitter, cancel, missing video, a
 
     const delays: number[] = [];
     const res = await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: plannedQueue,
       pacing: 'Moderate',
       moveToTopFn: moveToTopFake,
@@ -447,6 +448,7 @@ describe('6.4 Apply loop: reverse order, pacing jitter, cancel, missing video, a
     let cancelled = false;
 
     const res = await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: queue25,
       pacing: 'Fast',
       moveToTopFn: async () => {
@@ -469,6 +471,7 @@ describe('6.4 Apply loop: reverse order, pacing jitter, cancel, missing video, a
     const moved: string[] = [];
 
     const res = await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: queue,
       pacing: 'Fast',
       moveToTopFn: async (id) => {
@@ -492,6 +495,7 @@ describe('6.4 Apply loop: reverse order, pacing jitter, cancel, missing video, a
     let count = 0;
 
     const res = await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: queue,
       pacing: 'Fast',
       moveToTopFn: async (id) => {
@@ -724,6 +728,7 @@ describe('fix-move-to-top-action-detection: detection by icon, MAIN-world click,
 
   it('2.4 apply loop counts only verified moves and reports skipped and failed videos separately', async () => {
     const res = await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: ['a', 'b', 'c', 'd', 'e'],
       pacing: 'Fast',
       sleepFn: async () => {},
@@ -797,6 +802,7 @@ describe('fix-move-to-top-action-detection: detection by icon, MAIN-world click,
   it('3.1 apply loop runs the prepare step once before the first move', async () => {
     const order: string[] = [];
     await runApplyLoop({
+      isWatchLater: () => true,
       queueVideoIds: ['a', 'b'],
       pacing: 'Fast',
       sleepFn: async () => {},

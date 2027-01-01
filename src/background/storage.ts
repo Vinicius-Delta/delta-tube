@@ -15,6 +15,7 @@ import {
 } from '../core';
 import { sanitizeApiKey } from './openrouter';
 import type { EmbeddingCache } from './embeddings';
+import type { ApplyProgressEvent } from '../content/page-adapter';
 
 export interface CachedScoreEntry {
   score: ScoreRecord;
@@ -35,6 +36,13 @@ export interface RuntimeStateEntry {
   detailsWarning?: string;
 }
 
+/** An apply in progress, and the tab it runs in. */
+export interface ApplyRun {
+  /** Missing only until the tab is found. */
+  tabId?: number;
+  progress: ApplyProgressEvent;
+}
+
 const KEYS = {
   SCORES: 'scoreCache',
   OVERRIDES: 'overrides',
@@ -48,6 +56,8 @@ const KEYS = {
   VIDEOS: 'lastReadVideos',
   RUNTIME_STATE: 'runtimeState',
   EMBEDDINGS: 'embeddingCache',
+  MARKED: 'markedForRemoval',
+  APPLY_RUN: 'applyRun',
 } as const;
 
 export const LEGACY_REMOVED_MODELS = new Set([
@@ -70,6 +80,9 @@ export function getChromeStorageLocal(): StorageLike {
 }
 
 export class ScoreStore {
+  /** The last update of the marks. Each one waits for it, so that none is lost. */
+  private marksUpdate: Promise<void> = Promise.resolve();
+
   constructor(private storage: StorageLike = getChromeStorageLocal()) { }
 
   async getVideos(): Promise<Video[]> {
@@ -79,6 +92,68 @@ export class ScoreStore {
 
   async saveVideos(videos: Video[]): Promise<void> {
     await this.storage.set({ [KEYS.VIDEOS]: videos });
+  }
+
+  /** Ids of the videos to remove on the next apply. Kept apart from the videos, like the details. */
+  async getMarked(): Promise<string[]> {
+    const res = await this.storage.get(KEYS.MARKED);
+    return (res[KEYS.MARKED] as string[]) ?? [];
+  }
+
+  /** Returns false, and marks nothing, if the video is no longer in the saved list. */
+  async setMarked(videoId: string, marked: boolean): Promise<boolean> {
+    let listed = false;
+    await this.inMarksOrder(async () => {
+      listed = (await this.getVideos()).some((v) => v.id === videoId);
+      const others = (await this.getMarked()).filter((id) => id !== videoId);
+      await this.storage.set({ [KEYS.MARKED]: marked && listed ? [...others, videoId] : others });
+    });
+    return listed;
+  }
+
+  /** Forgets the marks of videos that are not in the list. */
+  async keepMarksOf(videos: Video[]): Promise<void> {
+    const inList = new Set(videos.map((v) => v.id));
+    await this.inMarksOrder(async () => {
+      const marked = await this.getMarked();
+      await this.storage.set({ [KEYS.MARKED]: marked.filter((id) => inList.has(id)) });
+    });
+  }
+
+  /** Whether a video is marked, once the updates already asked for are done. */
+  async isMarked(videoId: string): Promise<boolean> {
+    await this.marksUpdate;
+    return (await this.getMarked()).includes(videoId);
+  }
+
+  /** Takes videos that are no longer in Watch Later out of the saved list and of the marks. */
+  async forgetRemoved(videoIds: string[]): Promise<void> {
+    const gone = new Set(videoIds);
+    await this.inMarksOrder(async () => {
+      const videos = await this.getVideos();
+      const marked = await this.getMarked();
+      await this.storage.set({
+        [KEYS.VIDEOS]: videos.filter((v) => !gone.has(v.id)),
+        [KEYS.MARKED]: marked.filter((id) => !gone.has(id)),
+      });
+    });
+  }
+
+  private inMarksOrder(change: () => Promise<void>): Promise<void> {
+    const update = this.marksUpdate.then(change);
+    // A failed update must not block the next ones.
+    this.marksUpdate = update.catch(() => {});
+    return update;
+  }
+
+  /** Saved, because Chrome may stop the background during a long apply. */
+  async getApplyRun(): Promise<ApplyRun | null> {
+    const res = await this.storage.get(KEYS.APPLY_RUN);
+    return (res[KEYS.APPLY_RUN] as ApplyRun) ?? null;
+  }
+
+  async saveApplyRun(run: ApplyRun | null): Promise<void> {
+    await this.storage.set({ [KEYS.APPLY_RUN]: run });
   }
 
   /** Kept apart from the videos, which every list read replaces. */

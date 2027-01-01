@@ -24,7 +24,7 @@ describe('YouTube API key in Options, wired to the background', () => {
     const background = new BackgroundOrchestrator(
       store,
       new OpenRouterClient({ fetchFn, minIntervalMs: 0 }),
-      { sendToActiveTab: async () => ({ ok: false }), broadcastEvent: () => {} }
+      { sendToActiveTab: async () => ({ ok: false }), sendToTab: async () => ({ ok: true }), broadcastEvent: () => {} }
     );
     vi.stubGlobal('chrome', {
       runtime: {

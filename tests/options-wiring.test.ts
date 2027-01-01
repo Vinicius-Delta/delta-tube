@@ -44,7 +44,7 @@ describe('options page wired to the background', () => {
     });
     const orchestrator = new BackgroundOrchestrator(store, client, {
       sendToActiveTab: async () => ({ ok: false }),
-      broadcastEvent: () => {},
+      sendToTab: async () => ({ ok: true }), broadcastEvent: () => {},
     });
     vi.stubGlobal('chrome', {
       runtime: {

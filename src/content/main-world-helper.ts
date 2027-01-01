@@ -3,8 +3,9 @@
  * Reads YouTube custom element renderer data (`element.data`) that is only accessible
  * in the page's MAIN execution world:
  * 1. Best-effort description excerpt for `ytd-playlist-video-renderer` items.
- * 2. Identifying and clicking the "Move to top" (icon `VERTICAL_ALIGN_TOP`) entry in an
- *    open `ytd-menu-popup-renderer` independent of interface language.
+ * 2. Identifying and clicking the "Move to top" (icon `VERTICAL_ALIGN_TOP`) and "Remove from
+ *    Watch Later" (icon `DELETE`) entries in an open `ytd-menu-popup-renderer` independent of
+ *    interface language.
  */
 
 export interface RendererElement extends HTMLElement {
@@ -235,12 +236,80 @@ export function clickMoveToTopMenuItem(root: Document | Element = document): boo
   return false;
 }
 
+interface PlaylistEdit {
+  playlistId?: unknown;
+  actions?: Array<{ action?: unknown; setVideoId?: unknown }>;
+}
+
+/**
+ * The `setVideoId` that a menu entry removes from Watch Later, or null when the entry does
+ * anything else. It identifies one row of the playlist.
+ */
+export function removalTarget(data: Record<string, unknown> | undefined): string | null {
+  const { icon, serviceEndpoint } = (data ?? {}) as {
+    icon?: { iconType?: unknown };
+    serviceEndpoint?: { playlistEditEndpoint?: PlaylistEdit };
+  };
+  const edit = serviceEndpoint?.playlistEditEndpoint;
+  if (icon?.iconType !== 'DELETE' || edit?.playlistId !== 'WL') return null;
+  if (edit.actions?.length !== 1 || edit.actions[0].action !== 'ACTION_REMOVE_VIDEO') return null;
+  const id = edit.actions[0].setVideoId;
+  return typeof id === 'string' && id ? id : null;
+}
+
+/**
+ * Clicks the entry that removes `videoId` from Watch Later. The entry must belong to that
+ * video's own row: YouTube reuses one popup for every row, so it may still show the menu of
+ * another video. Returns false, without clicking anything, when no entry passes.
+ */
+export function clickRemoveMenuItem(
+  videoId: string,
+  root: Document | Element = document
+): boolean {
+  const rowIds = new Set<unknown>();
+  for (const row of Array.from(
+    root.querySelectorAll<RendererElement>('ytd-playlist-video-renderer')
+  )) {
+    const data = row.data ?? row.__data?.data;
+    if (data?.videoId === videoId) rowIds.add(data.setVideoId);
+  }
+  const entries = root.querySelectorAll<RendererElement>(
+    'ytd-menu-popup-renderer ytd-menu-service-item-renderer'
+  );
+  for (const entry of Array.from(entries)) {
+    const target = removalTarget(entry.data ?? entry.__data?.data);
+    if (target && rowIds.has(target)) {
+      entry.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Closes the open video menus. Escape does not close them. Returns how many were open. */
+export function closeOpenMenus(root: Document | Element = document): number {
+  let closed = 0;
+  for (const el of Array.from(root.querySelectorAll('tp-yt-iron-dropdown'))) {
+    const dropdown = el as HTMLElement & { opened?: boolean; close?: () => void };
+    if (dropdown.opened && dropdown.close && el.querySelector('ytd-menu-popup-renderer')) {
+      dropdown.close();
+      closed++;
+    }
+  }
+  return closed;
+}
+
 export function installMainWorldBridge(win: Window = window, doc: Document = document): void {
   win.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== win || !event.data || typeof event.data !== 'object') {
       return;
     }
-    const msg = event.data as { source?: string; type?: string; requestId?: string };
+    const msg = event.data as {
+      source?: string;
+      type?: string;
+      requestId?: string;
+      videoId?: string;
+    };
     if (msg.source !== 'deltatube-isolated') return;
 
     if (msg.type === 'ANNOTATE_DESCRIPTIONS') {
@@ -272,6 +341,29 @@ export function installMainWorldBridge(win: Window = window, doc: Document = doc
           type: 'CLICK_MOVE_TO_TOP_DONE',
           requestId: msg.requestId,
           clicked,
+        },
+        '*'
+      );
+    } else if (msg.type === 'CLICK_REMOVE') {
+      const clicked = Boolean(msg.videoId) && clickRemoveMenuItem(msg.videoId!, doc);
+      win.postMessage(
+        {
+          source: 'deltatube-main',
+          type: 'CLICK_REMOVE_DONE',
+          requestId: msg.requestId,
+          videoId: msg.videoId,
+          clicked,
+        },
+        '*'
+      );
+    } else if (msg.type === 'CLOSE_MENUS') {
+      const closed = closeOpenMenus(doc);
+      win.postMessage(
+        {
+          source: 'deltatube-main',
+          type: 'CLOSE_MENUS_DONE',
+          requestId: msg.requestId,
+          closed,
         },
         '*'
       );

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { formatApplySummary, mountSidePanel } from '../src/sidepanel';
+import { formatApplySummary, mountSidePanel, SidePanelDeps } from '../src/sidepanel';
 import { BackgroundOrchestrator } from '../src/background/orchestrator';
 import { ScoreStore, StorageLike } from '../src/background/storage';
 import { OpenRouterClient } from '../src/background/openrouter';
+import type { ApplyResult } from '../src/content/page-adapter';
 import { defaultSettings, Video } from '../src/core';
 
 function createMockStorage(): StorageLike {
@@ -224,7 +225,7 @@ describe('9.1 - 9.4 Side panel status, preview, inline overrides, and explicit a
         }
         return { ok: true };
       },
-      broadcastEvent() { },
+      sendToTab: async () => ({ ok: true }), broadcastEvent() { },
     });
 
     await mountSidePanel(container, {
@@ -805,5 +806,352 @@ describe('formatApplySummary: honest apply results', () => {
     expect(
       formatApplySummary({ ...base, completedMoves: 3, totalMoves: 25, error: 'boom' })
     ).toContain('Apply stopped after 3 of 25 moves: boom');
+  });
+});
+
+describe('Marking videos for removal in the side panel', () => {
+  const evil = '<img src=x onerror=alert(1)> "quoted"';
+  const applied = (ids: string[], more: Partial<ApplyResult> = {}): ApplyResult => ({
+    completedMoves: 1,
+    totalMoves: 1,
+    removedVideoIds: ids,
+    totalRemovals: ids.length,
+    skippedVideoIds: [],
+    failedVideoIds: [],
+    cancelled: false,
+    ...more,
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+
+  /** v1 is queued, v2 is scored but not queued and v3 is a low-relevance candidate. */
+  async function open(options: { goals?: boolean; result?: ApplyResult } = {}) {
+    const container = document.createElement('div');
+    document.body.replaceChildren(container);
+    const goals = [{ id: 'g1', name: 'Rust', description: 'Systems', weight: 1 }];
+    const store = new ScoreStore(createMockStorage());
+    await store.saveSettings({ ...defaultSettings, goals: options.goals === false ? [] : goals });
+    await store.saveVideos(sampleVideos.map((v) => (v.id === 'v2' ? { ...v, title: evil } : v)));
+    const score = (id: string, useful: number, fun: number) => ({
+      id,
+      theme: 't',
+      relevance: { g1: useful },
+      inspiring: 1,
+      fun,
+    });
+    await store.saveScores([score('v1', 9, 1), score('v2', 4, 4), score('v3', 1, 1)], goals);
+
+    const sent: Array<Record<string, unknown>> = [];
+    let finish: () => void = () => {};
+    let reading: Promise<void> = Promise.resolve();
+    let tabAnswers = true;
+    const orchestrator = new BackgroundOrchestrator(store, undefined, {
+      async sendToActiveTab(message, onTab) {
+        sent.push(message);
+        await onTab?.(7);
+        await new Promise<void>((r) => (finish = r));
+        return { ok: true, result: options.result ?? applied(message.removeVideoIds as string[]) };
+      },
+      sendToTab: async () => ({ ok: tabAnswers }), broadcastEvent() {},
+    });
+    const ask = async (message: Record<string, unknown>) =>
+      (await orchestrator.handleMessage(message as never)) as any;
+    const getState = () => orchestrator.getStatusAndPreview();
+    const deps: SidePanelDeps = {
+      getState,
+      readList: async () => {
+        await reading;
+        return { ok: true, state: await getState() };
+      },
+      scorePending: async () => ({ ok: true, state: await getState() }),
+      changeMode: getState,
+      saveOverride: getState,
+      clearOverride: getState,
+      setMarked: async (videoId, marked) => (await ask({ type: 'SET_MARKED', videoId, marked })).state,
+      applyQueue: (removeVideoIds) => ask({ type: 'APPLY_QUEUE', removeVideoIds }),
+      cancelApply: () => ask({ type: 'CANCEL_APPLY' }),
+      openOptions: () => {},
+    };
+    const controller = await mountSidePanel(container, deps);
+    const find = (selector: string) => container.querySelector<HTMLElement>(selector);
+    return {
+      container,
+      controller,
+      sent,
+      find,
+      text: (selector: string) => find(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+      /** Clicks Remove or Undo of a video in one of the lists. */
+      async mark(place: string, id: string) {
+        const button = find(`[data-key="${place}:${id}"]`)!;
+        button.focus();
+        button.click();
+        await settle();
+      },
+      markElsewhere: async (videoId: string, marked: boolean) => {
+        await ask({ type: 'SET_MARKED', videoId, marked });
+        await controller.refreshState();
+      },
+      marked: async () => (await getState()).marked,
+      async apply() {
+        find('#start-apply-btn')!.click();
+        find('#confirm-apply-btn')!.click();
+        await settle();
+      },
+      async finish() {
+        finish();
+        await settle();
+      },
+      /** Closes the panel and opens it again, as a new page. */
+      async reopen() {
+        const again = document.createElement('div');
+        document.body.replaceChildren(again);
+        const reopened = await mountSidePanel(again, deps);
+        return { root: again, controller: reopened };
+      },
+      loseTab: () => (tabAnswers = false),
+      holdRead() {
+        let release = () => {};
+        reading = new Promise((r) => (release = r));
+        return release;
+      },
+    };
+  }
+
+  it('marks from the queue, the other scored videos and the candidates, and undoes', async () => {
+    const p = await open();
+    await p.mark('queue', 'v1');
+    expect(await p.marked()).toEqual(['v1']);
+    expect(p.find('#preview-table [data-video-id="v1"]')).toBeNull();
+    await p.mark('other', 'v2');
+    await p.mark('cleanup', 'v3');
+    expect(await p.marked()).toEqual(['v1', 'v2', 'v3']);
+    expect(p.text('#marked-list h3')).toBe('Marked for removal (3)');
+    expect(p.text('#cleanup-list')).toContain('Marked for removal');
+    expect(p.sent).toEqual([]);
+
+    await p.mark('marked', 'v1');
+    await p.mark('cleanup', 'v3');
+    expect(await p.marked()).toEqual(['v2']);
+    expect(p.find('#preview-table [data-video-id="v1"]')).not.toBeNull();
+    await p.mark('marked', 'v2');
+    expect(p.find('#marked-list')).toBeNull();
+  });
+
+  it('shows titles as text and names the video of each button', async () => {
+    const p = await open();
+    await p.mark('other', 'v2');
+    p.find('#start-apply-btn')!.click();
+    expect(p.container.querySelector('img[src="x"]')).toBeNull();
+    expect(p.text('#marked-list li span')).toBe(evil);
+    expect(p.text('#apply-confirm-removals li')).toBe(evil);
+    expect(p.find('[data-key="marked:v2"]')!.getAttribute('aria-label')).toBe(`Undo removal of ${evil}`);
+    expect(p.find('[data-key="queue:v1"]')!.getAttribute('aria-label')).toBe('Remove Rust Async Internals');
+  });
+
+  it('keeps the focus and the open list while marking', async () => {
+    const p = await open();
+    p.find('#other-scored-details')!.setAttribute('open', '');
+    await p.mark('other', 'v2');
+    expect(p.find('#other-scored-details')!.hasAttribute('open')).toBe(true);
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('other:v2');
+    // v1 leaves the queue, so the focus goes to where it can be undone.
+    await p.mark('queue', 'v1');
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('marked:v1');
+  });
+
+  it('shows both counts, the titles and the warning, and applies only after confirming', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    expect(p.text('#start-apply-btn')).toBe('Apply to Watch Later (1 removal, 1 move)');
+    p.find('#start-apply-btn')!.click();
+    const box = p.text('#apply-confirm-box')!;
+    expect(box).toContain('Remove 1 video from your YouTube Watch Later playlist and move 1 video to the top?');
+    expect(box).toContain('Low Value Outdated Announcement');
+    expect(box).toContain("can't be undone");
+    expect(p.sent).toEqual([]);
+    p.find('#abort-apply-btn')!.click();
+    expect(await p.marked()).toEqual(['v3']);
+
+    await p.apply();
+    expect(p.sent).toMatchObject([{ removeVideoIds: ['v3'], queueVideoIds: ['v1'] }]);
+  });
+
+  it('brings the whole confirmation into view when it opens', async () => {
+    const p = await open();
+    const shown: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      shown.push(this.id);
+    };
+    p.find('#start-apply-btn')!.click();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    expect(shown).toEqual(['apply-confirm-box']);
+  });
+
+  it('mentions only the moves when nothing is marked', async () => {
+    const p = await open();
+    expect(p.text('#start-apply-btn')).toBe('Apply to Watch Later (1 move)');
+    p.find('#start-apply-btn')!.click();
+    expect(p.text('#apply-confirm-box')).toContain('Move these 1 videos to the top');
+    expect(p.text('#apply-confirm-box')).not.toMatch(/remov/i);
+  });
+
+  it('applies only removals without goals, and keeps the summary on screen', async () => {
+    const p = await open({ goals: false, result: applied(['v3'], { completedMoves: 0, totalMoves: 0 }) });
+    expect(p.find('#apply-controls')).toBeNull();
+    await p.markElsewhere('v3', true);
+    expect(p.text('#start-apply-btn')).toBe('Apply to Watch Later (1 removal)');
+    p.find('#start-apply-btn')!.click();
+    expect(p.text('#apply-confirm-box')).not.toContain('to the top');
+    p.find('#abort-apply-btn')!.click();
+    await p.apply();
+    await p.finish();
+    expect(p.find('#marked-list')).toBeNull();
+    expect(p.text('#apply-summary')).toBe('Successfully removed 1 video from Watch Later!');
+  });
+
+  it('closes the confirmation when a video is marked or undone elsewhere', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    p.find('#start-apply-btn')!.click();
+    await p.controller.refreshState();
+    expect(p.find('#apply-confirm-box')).not.toBeNull();
+    await p.markElsewhere('v2', true);
+    expect(p.find('#apply-confirm-box')).toBeNull();
+    p.find('#start-apply-btn')!.click();
+    await p.markElsewhere('v2', false);
+    expect(p.find('#apply-confirm-box')).toBeNull();
+  });
+
+  it('does not apply an outdated confirmation left on screen while a score is edited', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    p.find('[data-video-id="v1"] .edit-override-btn')!.click();
+    p.find('#start-apply-btn')!.click();
+    const confirm = p.find('#confirm-apply-btn')!;
+    p.find('.ov-fun-input')!.focus();
+    await p.markElsewhere('v2', true);
+    confirm.click();
+    await settle();
+    expect(p.sent).toEqual([]);
+    expect(p.find('#apply-confirm-box')).toBeNull();
+  });
+
+  it('counts removals and moves in one progress, and still lets a video be undone', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    await p.mark('other', 'v2');
+    await p.apply();
+    expect(p.text('#apply-progress-panel .cue-status-line')).toContain('0 / 3 removals and moves');
+    p.controller.setApplyProgress({
+      completedMoves: 0,
+      totalMoves: 1,
+      completedRemovals: 1,
+      totalRemovals: 2,
+      removedVideoId: 'v3',
+      skippedVideoIds: [],
+    });
+    expect(p.text('#apply-progress-panel .cue-status-line')).toContain('1 / 3');
+    expect(p.find('.progress-bar-inner')!.style.width).toBe('33%');
+    await p.mark('marked', 'v2');
+    expect(await p.marked()).toEqual(['v3']);
+    await p.finish();
+  });
+
+  it('shows a running apply in a panel opened after it started, and then its result', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    await p.apply();
+    const { root, controller } = await p.reopen();
+    const line = () => root.querySelector('#apply-progress-panel .cue-status-line')?.textContent;
+    expect(line()).toContain('0 / 2');
+    expect(root.querySelector('#cancel-apply-btn')).not.toBeNull();
+    expect(root.querySelector('#start-apply-btn')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('#read-list-btn')!.disabled).toBe(true);
+
+    await p.finish();
+    await controller.showApplyResult(applied(['v3']));
+    expect(line()).toBeUndefined();
+    expect(root.querySelector('#apply-summary')!.textContent).toContain('Successfully removed 1 video');
+    expect(root.querySelector<HTMLButtonElement>('#read-list-btn')!.disabled).toBe(false);
+  });
+
+  it('shows the progress and the end of an apply while a score is edited, and keeps what was typed', async () => {
+    const p = await open();
+    await p.mark('cleanup', 'v3');
+    await p.apply();
+    const { root, controller } = await p.reopen();
+    root.querySelector<HTMLButtonElement>('[data-video-id="v1"] .edit-override-btn')!.click();
+    const field = root.querySelector<HTMLInputElement>('.ov-theme-input')!;
+    field.focus();
+    field.value = 'half typed';
+    const typing = () => document.activeElement === field && field.value === 'half typed';
+
+    controller.setApplyProgress({
+      completedMoves: 0,
+      totalMoves: 1,
+      completedRemovals: 1,
+      totalRemovals: 1,
+      skippedVideoIds: [],
+    });
+    expect(root.querySelector('#apply-progress-panel')!.textContent).toContain('1 / 2');
+    expect(typing()).toBe(true);
+
+    await p.finish();
+    await controller.showApplyResult(applied(['v3']));
+    expect(root.querySelector('#apply-progress-panel')).toBeNull();
+    expect(root.querySelector('#apply-summary')!.textContent).toContain('Successfully removed 1 video');
+    expect(root.querySelector<HTMLButtonElement>('#read-list-btn')!.disabled).toBe(false);
+    expect(typing()).toBe(true);
+
+    // The buttons drawn in the meantime work.
+    root.querySelector<HTMLButtonElement>('#start-apply-btn')!.click();
+    expect(root.querySelector('#apply-confirm-box')).not.toBeNull();
+  });
+
+  it('says when a cancel did not reach the page', async () => {
+    const p = await open();
+    await p.apply();
+    p.find('#cancel-apply-btn')!.click();
+    await settle();
+    expect(p.find('#cancel-error')).toBeNull();
+    p.loseTab();
+    p.find('#cancel-apply-btn')!.click();
+    await settle();
+    expect(p.text('#cancel-error')).toContain('did not reach the Watch Later tab');
+    await p.finish();
+    expect(p.find('#cancel-error')).toBeNull();
+  });
+
+  it('does not offer to read the list while applying, nor to apply while reading', async () => {
+    const p = await open();
+    const disabled = (selector: string) => (p.find(selector) as HTMLButtonElement).disabled;
+    const release = p.holdRead();
+    p.find('#read-list-btn')!.click();
+    expect(disabled('#start-apply-btn')).toBe(true);
+    release();
+    await settle();
+    expect(disabled('#start-apply-btn')).toBe(false);
+    await p.apply();
+    expect(disabled('#read-list-btn')).toBe(true);
+    await p.finish();
+    expect(disabled('#read-list-btn')).toBe(false);
+  });
+
+  it('claims full success only when everything was done', () => {
+    const r = (more: Partial<ApplyResult>) =>
+      formatApplySummary(applied(['a', 'b'], { completedMoves: 25, totalMoves: 25, ...more }));
+    expect(r({})).toBe('Successfully removed 2 videos and moved 25 to the top of Watch Later!');
+    expect(r({ totalRemovals: 3, failedVideoIds: ['c'] })).toBe(
+      'Removed 2 of 3 videos and moved 25 of 25 videos to the top of Watch Later. 1 failed (no effect).'
+    );
+    expect(r({ totalRemovals: 3, skippedVideoIds: ['c'] })).not.toContain('Successfully');
+    expect(r({ cancelled: true, totalRemovals: 3, completedMoves: 0 })).toBe(
+      'Apply cancelled: 2 of 3 removals and 0 of 25 moves completed.'
+    );
+    expect(r({ error: 'boom', completedMoves: 4 })).toBe(
+      'Apply stopped after 2 of 2 removals and 4 of 25 moves: boom'
+    );
+    expect(
+      formatApplySummary(applied([], { completedMoves: 0, totalMoves: 0 }))
+    ).toBe('Nothing was changed: every removal was undone.');
   });
 });

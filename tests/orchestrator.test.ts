@@ -96,7 +96,7 @@ describe('7.1 Background orchestrator message handlers', () => {
         }
         return { ok: true };
       },
-      broadcastEvent(msg) {
+      sendToTab: async () => ({ ok: true }), broadcastEvent(msg) {
         broadcastEvents.push(msg);
       },
     };
@@ -174,12 +174,11 @@ describe('7.1 Background orchestrator message handlers', () => {
       'v1',
     ]);
 
-    // 7. CANCEL_APPLY
+    // 7. CANCEL_APPLY: the apply is over, so there is nothing to cancel
     const cancelRes = await orchestrator.handleMessage({
       type: 'CANCEL_APPLY',
     });
-    expect(cancelRes.ok).toBe(true);
-    expect(tabCalls.some((c) => c.type === 'CONTENT_CANCEL_APPLY')).toBe(true);
+    expect(cancelRes).toMatchObject({ ok: false, error: 'No apply is running.' });
   });
 
   it('handles STOP_SCORING to cancel an in-progress scoring job and reset stuck isScoring state', async () => {

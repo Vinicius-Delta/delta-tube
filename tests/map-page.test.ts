@@ -11,7 +11,7 @@ import {
 } from '../src/core';
 import { mountMap, watchUrl } from '../src/map';
 import { looseOffset } from '../src/map/constellation';
-import { fitCamera } from '../src/map/draw';
+import { Dot, drawFrame, fitCamera, LANE_COLORS } from '../src/map/draw';
 
 function seeded(seed: number) {
   let s = seed >>> 0;
@@ -46,6 +46,7 @@ function sample(outdated: string[] = []): MapData {
     videos,
     vectors,
     outdated,
+    marked: [],
     scores: {},
     settings: { ...defaultSettings, goals: [] },
     embeddingProvider: 'openrouter',
@@ -55,6 +56,8 @@ function sample(outdated: string[] = []): MapData {
 }
 
 const reloads = new WeakMap<HTMLElement, () => Promise<void>>();
+/** What the page does when the marks change in the side panel. */
+const markElsewhere = new WeakMap<HTMLElement, (ids?: string[], listed?: string[]) => void>();
 
 async function mount(
   data: MapData,
@@ -72,9 +75,14 @@ async function mount(
     },
     openVideo,
     openOptions: () => {},
+    setMarked: async (id, marked) => {
+      data.marked = [...data.marked.filter((m) => m !== id), ...(marked ? [id] : [])];
+      return { marked: data.marked, listed: data.videos.map((v) => v.id) };
+    },
     wait: async () => {},
   });
   reloads.set(root, controller.reload);
+  markElsewhere.set(root, controller.showMarks);
   return root;
 }
 
@@ -413,5 +421,160 @@ describe('new data during a visit', () => {
     await reloads.get(root)!();
     expect(zoomed(root)).toBe(false);
     expect(root.querySelectorAll('.thumb').length).toBe(0);
+  });
+});
+
+describe('marking a video for removal on the map', () => {
+  const marked = (root: HTMLElement) =>
+    [...root.querySelectorAll('.thumb.marked')].map((n) => n.getAttribute('aria-label'));
+  const markButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('.mark-removal')!;
+  const places = (root: HTMLElement) => [
+    ...cameraOf(root),
+    root.querySelector<HTMLElement>('.thumb-group')!.style.transform,
+    ...[...root.querySelectorAll<HTMLElement>('.thumb')].map((t) => `${t.style.left} ${t.style.top}`),
+  ];
+
+  it('marks and undoes from the details, which stay open', async () => {
+    const data = sample();
+    const root = await mount(data);
+    const at = starAt(data, 'music-3');
+    clickAt(root, at.x, at.y);
+    const before = places(root);
+    expect(markButton(root).textContent).toBe('Remove from Watch Later');
+    markButton(root).focus();
+    markButton(root).click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(data.marked).toEqual(['music-3']);
+    expect(marked(root)).toEqual(['music 3, marked for removal']);
+    expect(chosen(root)).toEqual(['music 3, marked for removal']);
+    expect(root.querySelector('.panel .mark-notice')!.textContent).toContain('apply in the side panel');
+    expect(markButton(root).textContent).toBe('Undo removal');
+    expect(document.activeElement).toBe(markButton(root));
+    expect(places(root)).toEqual(before);
+    expect([...root.querySelectorAll('button')].some((b) => /^apply/i.test(b.textContent!))).toBe(false);
+
+    markButton(root).click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(data.marked).toEqual([]);
+    expect(marked(root)).toEqual([]);
+    expect(root.querySelector('.mark-notice')).toBeNull();
+    expect(places(root)).toEqual(before);
+  });
+
+  it('follows marks made in the side panel, without losing the video or the view', async () => {
+    const data = sample();
+    const root = await mount(data);
+    const at = starAt(data, 'music-3');
+    clickAt(root, at.x, at.y);
+    const before = places(root);
+    markElsewhere.get(root)!(['music-3', 'music-5', 'cooking-1']);
+    expect(marked(root).sort()).toEqual(['music 3, marked for removal', 'music 5, marked for removal']);
+    expect(markButton(root).textContent).toBe('Undo removal');
+    expect(chosen(root)).toEqual(['music 3, marked for removal']);
+    expect(places(root)).toEqual(before);
+    markElsewhere.get(root)!([]);
+    expect(marked(root)).toEqual([]);
+  });
+
+  it('shows a removed video as gone at once, with nothing to undo', async () => {
+    const data = sample();
+    data.marked = ['music-3', 'music-5'];
+    const root = await mount(data);
+    const at = starAt(data, 'music-3');
+    clickAt(root, at.x, at.y);
+    const before = places(root);
+    const left = data.videos.map((v) => v.id).filter((id) => id !== 'music-3');
+    markElsewhere.get(root)!(['music-5'], left);
+    expect(marked(root).sort()).toEqual(['music 3, no longer in Watch Later', 'music 5, marked for removal']);
+    expect(root.querySelector('.panel .mark-notice')!.textContent).toContain('No longer in your Watch Later');
+    expect(markButton(root)).toBeNull();
+    expect(places(root)).toEqual(before);
+
+    // Without news about the marks they stay as they are.
+    markElsewhere.get(root)!(undefined, left);
+    expect(marked(root)).toContain('music 5, marked for removal');
+  });
+
+  it('finds out from an undo that the video is already gone', async () => {
+    const data = sample();
+    data.marked = ['music-3'];
+    const root = await mount(data);
+    const at = starAt(data, 'music-3');
+    clickAt(root, at.x, at.y);
+    data.videos = data.videos.filter((v) => v.id !== 'music-3');
+    markButton(root).click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(marked(root)).toEqual(['music 3, no longer in Watch Later']);
+    expect(markButton(root)).toBeNull();
+  });
+
+  it('keeps a marked video selectable and shows marks from before the page opened', async () => {
+    const data = sample();
+    data.marked = ['juggle'];
+    const root = await mount(data);
+    labelled(root, UNMATCHED_NAME)!.click();
+    thumb(root, 'Juggling, marked for removal').click();
+    expect(root.querySelector('.panel h2')!.textContent).toBe('Juggling');
+    expect(markButton(root).textContent).toBe('Undo removal');
+  });
+
+  it('draws a marked star as a grey ring of the same size in the same place', () => {
+    const layout = buildMapLayout(
+      sample().videos.map((v) => ({ id: v.id, vector: unpackVector(sample().vectors[v.id]), theme: null }))
+    );
+    const home = layout.points.get('music-3')!;
+    const dot: Dot = { id: 'music-3', x: home.x, y: home.y, r: 6, lane: 'fun' };
+    let arc: number[] = [];
+    const painted: Array<{ how: string; style: unknown; arc: number[] }> = [];
+    const ctx: any = new Proxy({} as Record<string, unknown>, {
+      get: (own, key: string) => {
+        if (key in own) return own[key];
+        if (key === 'arc') return (...args: number[]) => (arc = args.slice(0, 3));
+        if (key === 'fill' || key === 'stroke') {
+          return () => painted.push({ how: key, style: own[`${key}Style`], arc });
+        }
+        return () => ({ addColorStop() {} });
+      },
+    });
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+    const paint = (ids: string[]) => {
+      painted.length = 0;
+      drawFrame(ctx, {
+        width: 800,
+        height: 600,
+        camera: { scale: 1, x: 0, y: 0 },
+        layout,
+        nebula: null,
+        lines: [],
+        bridges: [],
+        rays: new Set(['music-3']),
+        dots: [dot],
+        byId: new Map([[dot.id, dot]]),
+        hoverId: null,
+        selectedId: null,
+        marked: new Set(ids),
+        reveal: 0,
+        warp: 0,
+        wholeScale: 1,
+        matches: () => true,
+      });
+      return [...painted];
+    };
+    try {
+      const star = paint([]);
+      const edge = star.find((p) => p.style === LANE_COLORS.fun && p.arc.length)!.arc[2];
+      const ring = paint(['music-3']);
+      expect(ring.some((p) => p.style === LANE_COLORS.fun)).toBe(false);
+      const stroke = ring.find((p) => p.how === 'stroke' && p.style === '#b0b0b0')!;
+      expect(stroke.arc.slice(0, 2)).toEqual([home.x, home.y]);
+      expect(stroke.arc[2] + ctx.lineWidth / 2).toBeCloseTo(edge);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = getContext;
+    }
   });
 });

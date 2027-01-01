@@ -33,6 +33,24 @@ export class MoveNotAppliedError extends Error {
 }
 
 /**
+ * Thrown when the menu of a video has no entry that is surely its own "Remove from Watch Later".
+ */
+export class RemoveActionNotFoundError extends Error {
+  constructor(public videoId: string) {
+    super(`Could not confirm the "Remove from Watch Later" menu action for video ${videoId}.`);
+    this.name = 'RemoveActionNotFoundError';
+  }
+}
+
+/** Thrown when the removal was invoked but the video is still in the list, even after one retry. */
+export class RemoveNotAppliedError extends Error {
+  constructor(public videoId: string) {
+    super(`The "Remove from Watch Later" action had no effect for video ${videoId}.`);
+    this.name = 'RemoveNotAppliedError';
+  }
+}
+
+/**
  * Checks whether a URL is the YouTube Watch Later playlist page (`list=WL`).
  */
 export function isWatchLaterUrl(urlStr: string): boolean {
@@ -402,6 +420,11 @@ export async function readFullWatchLaterList(
   return parseRenderedPlaylistItems(doc);
 }
 
+/** Whether the list has no more videos to load. Scrolling gives up after a while if they do not come. */
+export function isListFullyLoaded(doc: Document = document): boolean {
+  return !doc.querySelector('ytd-playlist-video-list-renderer ytd-continuation-item-renderer');
+}
+
 /**
  * Sends a postMessage command to the MAIN-world helper and waits briefly for its reply (or timeout).
  */
@@ -556,6 +579,10 @@ export function findMoveToTopMenuItem(
   return null;
 }
 
+/** The 3-dot button of a playlist row. */
+const MENU_BUTTON =
+  'ytd-menu-renderer yt-icon-button button, ytd-menu-renderer button, ytd-menu-renderer yt-icon-button, ytd-menu-renderer [aria-haspopup="true"]';
+
 export interface MoveToTopOptions {
   doc?: Document;
   win?: Window;
@@ -576,49 +603,52 @@ export interface MoveToTopOptions {
 }
 
 /**
- * Asks the MAIN-world helper to click the "Move to top" menu entry (identified by icon) and
- * resolves to whether it clicked one. Resolves `false` if the helper does not reply in time.
+ * Sends a command to the MAIN-world helper and resolves to its reply, or to null if it does
+ * not reply in time.
  */
-export function requestMainWorldMoveToTopClick(
+function askMainWorld(
   win: Window,
-  timeoutMs = 300
-): Promise<boolean> {
+  command: { type: string; videoId?: string },
+  timeoutMs: number
+): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
     const requestId = `${Date.now()}-${Math.random()}`;
-    let settled = false;
 
-    const finish = (value: boolean) => {
-      if (settled) return;
-      settled = true;
+    const finish = (reply: Record<string, unknown> | null) => {
       clearTimeout(timer);
       win.removeEventListener('message', onMsg);
-      resolve(value);
+      resolve(reply);
     };
 
-    const timer = setTimeout(() => finish(false), timeoutMs);
+    const timer = setTimeout(() => finish(null), timeoutMs);
 
     const onMsg = (event: MessageEvent) => {
       if (
         event.data &&
         typeof event.data === 'object' &&
         event.data.source === 'deltatube-main' &&
-        event.data.type === 'CLICK_MOVE_TO_TOP_DONE' &&
+        event.data.type === `${command.type}_DONE` &&
         event.data.requestId === requestId
       ) {
-        finish(Boolean(event.data.clicked));
+        finish(event.data);
       }
     };
 
     win.addEventListener('message', onMsg);
-    win.postMessage(
-      {
-        source: 'deltatube-isolated',
-        type: 'CLICK_MOVE_TO_TOP',
-        requestId,
-      },
-      '*'
-    );
+    win.postMessage({ source: 'deltatube-isolated', requestId, ...command }, '*');
   });
+}
+
+/**
+ * Asks the MAIN-world helper to click the "Move to top" menu entry (identified by icon) and
+ * resolves to whether it clicked one. Resolves `false` if the helper does not reply in time.
+ */
+export async function requestMainWorldMoveToTopClick(
+  win: Window,
+  timeoutMs = 300
+): Promise<boolean> {
+  const reply = await askMainWorld(win, { type: 'CLICK_MOVE_TO_TOP' }, timeoutMs);
+  return Boolean(reply?.clicked);
 }
 
 /**
@@ -700,9 +730,7 @@ export async function moveToTop(
       }
     }
 
-    const menuBtn = itemEl.querySelector<HTMLElement>(
-      'ytd-menu-renderer yt-icon-button button, ytd-menu-renderer button, ytd-menu-renderer yt-icon-button, ytd-menu-renderer [aria-haspopup="true"]'
-    );
+    const menuBtn = itemEl.querySelector<HTMLElement>(MENU_BUTTON);
 
     if (!menuBtn) {
       throw new MoveToTopActionNotFoundError(videoId);
@@ -795,6 +823,135 @@ export async function moveToTop(
   throw new MoveNotAppliedError(videoId);
 }
 
+export interface RemoveVideoOptions {
+  doc?: Document;
+  win?: Window;
+  menuOpenTimeoutMs?: number;
+  pollIntervalMs?: number;
+  /** How long to wait after the click for the row to leave the page. */
+  verifyTimeoutMs?: number;
+  /** How long the row must stay out of the page to count as removed. */
+  settleMs?: number;
+  /** How long a menu that was open takes to close. */
+  menuCloseMs?: number;
+  /** Number of extra scroll-to-load attempts when the video is not in the DOM. */
+  scrollLoadAttempts?: number;
+  scrollWaitMs?: number;
+}
+
+/**
+ * Removes a single video from Watch Later through its 3-dot menu and waits for its row to
+ * leave the page for good, trying once more if it stays. A row that is missing before the click
+ * is not a removal. The MAIN world checks that the menu entry is
+ * that video's own removal and clicks it. Unlike a move, there is no fallback by label.
+ * Throws `NotOnWatchLaterError` if the page is or becomes another one, `VideoNotFoundError`
+ * if the video is not in the list, `RemoveActionNotFoundError` if no entry passes the check,
+ * or `RemoveNotAppliedError` if the row is still there after one retry.
+ */
+export async function removeVideo(
+  videoId: string,
+  options: RemoveVideoOptions = {}
+): Promise<void> {
+  const doc = options.doc ?? document;
+  const win = options.win ?? window;
+  const menuTimeout = options.menuOpenTimeoutMs ?? 1500;
+  const pollMs = options.pollIntervalMs ?? 50;
+  const verifyTimeout = options.verifyTimeoutMs ?? 3000;
+  const settleMs = options.settleMs ?? 500;
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // On another page the row is missing too, and that is not a removal.
+  const checkPage = () => {
+    if (!isWatchLaterUrl(win.location.href)) throw new NotOnWatchLaterError();
+  };
+  const isGone = () => {
+    checkPage();
+    return !findPlaylistItemElement(videoId, doc);
+  };
+  const closeMenus = async (timeoutMs = 300) => {
+    const reply = await askMainWorld(win, { type: 'CLOSE_MENUS' }, timeoutMs);
+    if (reply?.closed) await sleep(options.menuCloseMs ?? 300);
+  };
+  const waitUntil = async (
+    done: () => boolean | Promise<boolean>,
+    timeoutMs: number
+  ): Promise<boolean> => {
+    const start = Date.now();
+    while (true) {
+      if (await done()) return true;
+      if (Date.now() - start >= timeoutMs) return false;
+      await sleep(pollMs);
+    }
+  };
+
+  /** YouTube may take a row out for a moment while it draws the list again. */
+  const leavesForGood = async (): Promise<boolean> => {
+    const start = Date.now();
+    let goneSince: number | null = null;
+    while (true) {
+      const now = Date.now();
+      goneSince = isGone() ? (goneSince ?? now) : null;
+      if (goneSince !== null && now - goneSince >= settleMs) return true;
+      if (goneSince === null && now - start >= verifyTimeout) return false;
+      await sleep(pollMs);
+    }
+  };
+
+  // Counted here and not from each request: on a busy page the reply to a click can come after
+  // its request gave up.
+  let clicks = 0;
+  const countClick = (event: MessageEvent) => {
+    const data = event.data;
+    if (
+      data?.source === 'deltatube-main' &&
+      data.type === 'CLICK_REMOVE_DONE' &&
+      data.videoId === videoId &&
+      data.clicked
+    ) {
+      clicks++;
+    }
+  };
+  win.addEventListener('message', countClick);
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      checkPage();
+      await closeMenus();
+      const item = await ensureVideoRowLoaded(
+        videoId,
+        doc,
+        win,
+        options.scrollLoadAttempts ?? 6,
+        options.scrollWaitMs ?? 350
+      );
+      checkPage();
+      if (!item) {
+        if (clicks === 0) throw new VideoNotFoundError(videoId);
+        if (await leavesForGood()) return;
+        break;
+      }
+      item.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      item.querySelector<HTMLElement>(MENU_BUTTON)?.click();
+
+      const clicksBefore = clicks;
+      const clicked = await waitUntil(async () => {
+        checkPage();
+        await askMainWorld(win, { type: 'CLICK_REMOVE', videoId }, 300);
+        return clicks > clicksBefore;
+      }, menuTimeout);
+      if (!clicked) {
+        // Replies come in order: once this one is here, no click is still unreported.
+        await closeMenus(2000);
+        if (clicks === clicksBefore && !isGone()) throw new RemoveActionNotFoundError(videoId);
+        if (clicks === 0) throw new VideoNotFoundError(videoId);
+      }
+      if (await leavesForGood()) return;
+    }
+  } finally {
+    win.removeEventListener('message', countClick);
+  }
+  throw new RemoveNotAppliedError(videoId);
+}
+
 /**
  * Base pacing delay in ms for each preset:
  * Fast ~400ms, Moderate ~1000ms, Slow ~2500ms
@@ -828,6 +985,10 @@ export function computeJitteredDelayMs(
 export interface ApplyProgressEvent {
   completedMoves: number;
   totalMoves: number;
+  completedRemovals?: number;
+  totalRemovals?: number;
+  /** Set when this step removed a video from Watch Later. */
+  removedVideoId?: string;
   currentVideoId?: string;
   skippedVideoIds: string[];
   failedVideoIds?: string[];
@@ -836,19 +997,34 @@ export interface ApplyProgressEvent {
 export interface ApplyResult {
   completedMoves: number;
   totalMoves: number;
+  /** Videos confirmed to be gone from Watch Later. */
+  removedVideoIds?: string[];
+  /** Planned removals, without the videos undone during the apply. */
+  totalRemovals?: number;
+  /** Videos to remove or move that were not in the list. */
   skippedVideoIds: string[];
-  /** Videos whose "Move to top" action was invoked but had no effect. */
+  /** Videos whose action was invoked but had no effect. */
   failedVideoIds?: string[];
   cancelled: boolean;
   error?: string;
 }
 
 export interface ApplyLoopOptions {
+  /** Videos to remove from Watch Later before any move. */
+  removeVideoIds?: string[];
   /** Queue video IDs in desired top-to-bottom order (1..K) */
   queueVideoIds: string[];
   pacing: ApplyPacing;
+  /** Whether the page is still Watch Later. Asked before every action. */
+  isWatchLater: () => boolean;
+  /**
+   * Whether the user still wants the video removed. Asked right before each removal. Without
+   * it nothing is removed; if it rejects, the removal counts as failed.
+   */
+  isStillMarked?: (videoId: string) => Promise<boolean>;
+  removeVideoFn?: (videoId: string) => Promise<void>;
   moveToTopFn?: (videoId: string) => Promise<void>;
-  /** Optional step run once before the first move (e.g. loading the full list). */
+  /** Optional step run once before the first action (e.g. loading the full list). */
   prepareFn?: () => Promise<void>;
   sleepFn?: (ms: number) => Promise<void>;
   randomFn?: () => number;
@@ -857,23 +1033,29 @@ export interface ApplyLoopOptions {
 }
 
 /**
- * Applies the planned top-K queue by moving items to the top in REVERSE order
- * (from index K-1 down to 0) so that after completion the first K items match
- * `queueVideoIds` in exact order.
+ * Removes the marked videos, and then applies the planned top-K queue by moving items to the
+ * top in REVERSE order (from index K-1 down to 0) so that after completion the first K items
+ * match `queueVideoIds` in exact order.
  *
- * - Pauses between consecutive moves with configured pacing +/-25% jitter
+ * - Stops with an error before any action if the page is not Watch Later
+ * - Pauses between consecutive actions with configured pacing +/-25% jitter
+ * - Leaves out videos whose mark was undone in the meantime
  * - Skips and reports missing videos (`VideoNotFoundError`) and continues
- * - Records and reports moves that had no effect (`MoveNotAppliedError`) and continues;
- *   only verified moves are counted in `completedMoves`
- * - Stops immediately and reports error if "Move to top" action is missing (`MoveToTopActionNotFoundError`)
- * - Checks `isCancelled()` after each move and stops cleanly if cancelled
+ * - Records and reports actions that had no effect (`MoveNotAppliedError`,
+ *   `RemoveNotAppliedError`) and continues; only verified actions count as completed
+ * - Stops immediately and reports any other error, such as a missing menu action
+ * - Checks `isCancelled()` after each action and stops cleanly if cancelled
  */
 export async function runApplyLoop(
   options: ApplyLoopOptions
 ): Promise<ApplyResult> {
   const {
+    removeVideoIds = [],
     queueVideoIds,
     pacing,
+    isWatchLater,
+    isStillMarked = async () => false,
+    removeVideoFn = (id) => removeVideo(id),
     moveToTopFn = (id) => moveToTop(id),
     prepareFn,
     sleepFn = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -882,93 +1064,100 @@ export async function runApplyLoop(
     onProgress,
   } = options;
 
-  const reversedIds = [...queueVideoIds].reverse();
-  const totalMoves = reversedIds.length;
+  const actions = [
+    ...removeVideoIds.map((videoId) => ({ videoId, removes: true })),
+    ...[...queueVideoIds].reverse().map((videoId) => ({ videoId, removes: false })),
+  ];
+  const totalMoves = queueVideoIds.length;
+  let totalRemovals = removeVideoIds.length;
   let completedMoves = 0;
+  const removedVideoIds: string[] = [];
   const skippedVideoIds: string[] = [];
   const failedVideoIds: string[] = [];
+
+  const result = (end: { cancelled?: boolean; error?: string } = {}): ApplyResult => ({
+    completedMoves,
+    totalMoves,
+    removedVideoIds,
+    totalRemovals,
+    skippedVideoIds,
+    failedVideoIds,
+    cancelled: false,
+    ...end,
+  });
+  const leftPage = () => result({ error: new NotOnWatchLaterError().message });
+
+  if (!isWatchLater()) return leftPage();
 
   if (prepareFn) {
     try {
       await prepareFn();
     } catch {
-      // Best-effort: missing rows are still loaded on demand per move.
+      // Best-effort: missing rows are still loaded on demand per action.
     }
   }
 
-  for (let i = 0; i < reversedIds.length; i++) {
-    if (isCancelled()) {
-      return {
-        completedMoves,
-        totalMoves,
-        skippedVideoIds,
-        failedVideoIds,
-        cancelled: true,
-      };
+  for (let i = 0; i < actions.length; i++) {
+    if (isCancelled()) return result({ cancelled: true });
+    const { videoId, removes } = actions[i];
+    let removedVideoId: string | undefined;
+
+    if (removes) {
+      let marked: boolean | null;
+      try {
+        marked = await isStillMarked(videoId);
+      } catch {
+        marked = null;
+      }
+      if (marked === false) {
+        totalRemovals--;
+        continue;
+      }
+      if (marked === null) {
+        failedVideoIds.push(videoId);
+        continue;
+      }
     }
 
-    const videoId = reversedIds[i];
+    if (!isWatchLater()) return leftPage();
 
     try {
-      await moveToTopFn(videoId);
-      completedMoves++;
+      if (removes) {
+        await removeVideoFn(videoId);
+        removedVideoId = videoId;
+        removedVideoIds.push(videoId);
+      } else {
+        await moveToTopFn(videoId);
+        completedMoves++;
+      }
     } catch (err) {
       if (err instanceof VideoNotFoundError) {
         skippedVideoIds.push(videoId);
-      } else if (err instanceof MoveNotAppliedError) {
+      } else if (err instanceof MoveNotAppliedError || err instanceof RemoveNotAppliedError) {
         failedVideoIds.push(videoId);
-      } else if (err instanceof MoveToTopActionNotFoundError) {
-        return {
-          completedMoves,
-          totalMoves,
-          skippedVideoIds,
-          failedVideoIds,
-          cancelled: false,
-          error: err.message,
-        };
       } else {
-        return {
-          completedMoves,
-          totalMoves,
-          skippedVideoIds,
-          failedVideoIds,
-          cancelled: false,
-          error: err instanceof Error ? err.message : String(err),
-        };
+        return result({ error: err instanceof Error ? err.message : String(err) });
       }
     }
 
     onProgress?.({
       completedMoves,
       totalMoves,
+      completedRemovals: removedVideoIds.length,
+      totalRemovals,
+      removedVideoId,
       currentVideoId: videoId,
       skippedVideoIds: [...skippedVideoIds],
       failedVideoIds: [...failedVideoIds],
     });
 
-    if (isCancelled()) {
-      return {
-        completedMoves,
-        totalMoves,
-        skippedVideoIds,
-        failedVideoIds,
-        cancelled: true,
-      };
-    }
+    if (isCancelled()) return result({ cancelled: true });
 
-    // Pause between consecutive moves (not needed after the very last move)
-    if (i < reversedIds.length - 1) {
-      const delayMs = computeJitteredDelayMs(pacing, randomFn);
-      await sleepFn(delayMs);
+    // Pause between consecutive actions (not needed after the very last one)
+    if (i < actions.length - 1) {
+      await sleepFn(computeJitteredDelayMs(pacing, randomFn));
     }
   }
 
-  return {
-    completedMoves,
-    totalMoves,
-    skippedVideoIds,
-    failedVideoIds,
-    cancelled: false,
-  };
+  return result();
 }
-

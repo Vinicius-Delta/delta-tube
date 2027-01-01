@@ -14,7 +14,8 @@ import {
   MapLayout,
   Video,
 } from '../core';
-import type { MapData } from '../background/orchestrator';
+import type { MapData, PrioritizerStatus } from '../background/orchestrator';
+import { BIN_ICON } from '../icons';
 import {
   dotRadius,
   drawFrame,
@@ -64,6 +65,11 @@ export interface MapDeps {
   embedBatch: () => Promise<EmbedResponse>;
   openVideo: (url: string) => void;
   openOptions: () => void;
+  /**
+   * Marks a video for removal on the next apply, or undoes it. Returns the marked ids and the
+   * ids of the videos still in the list.
+   */
+  setMarked: (videoId: string, marked: boolean) => Promise<{ marked: string[]; listed: string[] }>;
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -157,6 +163,19 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
   /** The island the person dived into; null in the sky. */
   let openIsland: number | null = null;
   let selectedId: string | null = null;
+  /** Videos that the next apply, in the side panel, removes from Watch Later. */
+  let marked = new Set<string>();
+  /** Videos in the saved list, which may have lost some since the map was laid out. */
+  let listed: Set<string> | null = null;
+  const isGone = (id: string) => listed !== null && !listed.has(id);
+  /** The marked videos and the ones that are gone, which look the same. */
+  let greyed = new Set<string>();
+  const updateGreyed = () => {
+    greyed = new Set([...videos.keys()].filter((id) => isGone(id) || marked.has(id)));
+  };
+  /** What to say about a video that is leaving or has left; null for the others. */
+  const leavingText = (id: string) =>
+    isGone(id) ? 'No longer in Watch Later' : marked.has(id) ? 'Marked for removal' : null;
   /** Positions of the stars in the sky. In a constellation they move to make room. */
   let homes = new Map<string, Point>();
   /** Where the person was before the first dive, to bring them back there. */
@@ -255,6 +274,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       byId,
       hoverId,
       selectedId,
+      marked: greyed,
       reveal,
       warp,
       wholeScale,
@@ -356,7 +376,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     const foot = el('div', 'hover-foot');
     const lane = el('span', 'lane', goalLine(video.id));
     lane.style.setProperty('--lane', LANE_COLORS[dot.lane]);
-    foot.append(lane, el('span', 'open-hint', 'Click for details'));
+    foot.append(lane, el('span', 'open-hint', leavingText(dot.id) ?? 'Click for details'));
     hoverCard.replaceChildren(
       media,
       el('div', 'title', video.title),
@@ -497,6 +517,13 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       node.classList.toggle('far-off', Boolean(near) && !chosen && !near!.has(id));
       node.classList.toggle('left-out', !matches(id));
       node.setAttribute('aria-pressed', String(chosen));
+      const leaving = leavingText(id);
+      node.classList.toggle('marked', leaving !== null);
+      const title = videos.get(id)?.title ?? '';
+      node.setAttribute(
+        'aria-label',
+        leaving ? `${title}, ${leaving[0].toLowerCase()}${leaving.slice(1)}` : title
+      );
     });
   };
 
@@ -516,7 +543,6 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       const node = button('thumb', '', () => {
         if (!flight.active && id !== selectedId) dive(id);
       });
-      node.setAttribute('aria-label', video.title);
       // A double click opens the video it started on, even if the thumbnails moved meanwhile.
       node.addEventListener('click', (e) => {
         if (e.detail < 2) firstClick = id;
@@ -526,9 +552,12 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       });
       const lane = el('span', 'thumb-lane');
       lane.style.background = LANE_COLORS[lanes.get(id) ?? 'none'];
+      const bin = el('span', 'thumb-bin');
+      bin.innerHTML = BIN_ICON;
       node.append(
         thumbnail(id, ''),
         lane,
+        bin,
         el('span', 'duration', duration(video.durationSeconds)),
         el('span', 'thumb-name', video.title)
       );
@@ -620,9 +649,30 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       );
       parts.push(scores);
     }
+    const gone = isGone(video.id);
+    const leaving = gone || marked.has(video.id);
+    panel.classList.toggle('is-marked', leaving);
+    if (leaving) {
+      parts.push(
+        el(
+          'p',
+          'mark-notice',
+          gone
+            ? 'No longer in your Watch Later list. It leaves the map in a moment.'
+            : 'Marked for removal. It leaves YouTube when you apply in the side panel.'
+        )
+      );
+    }
+    const mark = button('secondary watch mark-removal', '', () => void toggleMark(video.id));
+    if (!leaving) mark.innerHTML = BIN_ICON;
+    mark.append(leaving ? 'Undo removal' : 'Remove from Watch Later');
     parts.push(
-      button('primary watch', 'Watch on YouTube ↗', () => deps.openVideo(watchUrl(video.id)))
+      button(`${leaving ? 'secondary' : 'primary'} watch`, 'Watch on YouTube ↗', () =>
+        deps.openVideo(watchUrl(video.id))
+      )
     );
+    // Nothing is left to remove or undo.
+    if (!gone) parts.push(mark);
 
     const list = el('div', 'closest');
     for (const { id } of near) {
@@ -647,6 +697,25 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     panel.dataset.video = video.id;
     panel.replaceChildren(...parts);
     panel.scrollTop = scroll;
+  };
+
+  // ---------- marks for removal ----------
+  /** Only the looks change: no video moves and the view stays. */
+  const showMarks = (ids: string[] = data.marked, listedIds?: string[]) => {
+    data.marked = ids;
+    marked = new Set(ids);
+    if (listedIds) listed = new Set(listedIds);
+    updateGreyed();
+    const focused = document.activeElement?.classList.contains('mark-removal');
+    markThumbs();
+    renderPanel();
+    if (focused) panel.querySelector<HTMLElement>('.mark-removal')?.focus({ preventScroll: true });
+    draw();
+  };
+
+  const toggleMark = async (id: string) => {
+    const now = await deps.setMarked(id, !marked.has(id));
+    showMarks(now.marked, now.listed);
   };
 
   // ---------- diving and coming back ----------
@@ -1004,6 +1073,8 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     flight.cancel();
     surfacing = false;
     videos = new Map(data.videos.map((v) => [v.id, v]));
+    marked = new Set(data.marked);
+    updateGreyed();
     const onMap = data.videos.filter((v) => data.vectors[v.id]);
     lanes = new Map(
       onMap.map((v) => [v.id, videoLane(data.scores[v.id], data.settings.goals, data.settings)])
@@ -1154,6 +1225,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     reload: async () => {
       if (!building) await reload();
     },
+    showMarks,
   };
 }
 
@@ -1175,11 +1247,24 @@ if (typeof document !== 'undefined') {
         openOptions() {
           chrome.runtime.openOptionsPage?.();
         },
+        async setMarked(videoId, marked) {
+          const res = await chrome.runtime.sendMessage({ type: 'SET_MARKED', videoId, marked });
+          const state = res.state as PrioritizerStatus;
+          return { marked: state.marked, listed: state.videos.map((v) => v.id) };
+        },
       });
 
       // A newly read list or new scores change the map. Embeddings are handled by the build.
       let pending: ReturnType<typeof setTimeout> | undefined;
       chrome.storage?.onChanged?.addListener((changes) => {
+        // The map is laid out again only when the changes pause, which during an apply can take
+        // long. Until then, a removed video is shown as gone.
+        if ('markedForRemoval' in changes || 'lastReadVideos' in changes) {
+          controller.showMarks(
+            changes.markedForRemoval?.newValue as string[] | undefined,
+            (changes.lastReadVideos?.newValue as Video[] | undefined)?.map((v) => v.id)
+          );
+        }
         if (!['lastReadVideos', 'scoreCache', 'overrides', 'settings'].some((k) => k in changes)) {
           return;
         }

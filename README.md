@@ -5,7 +5,7 @@ DeltaTube is a Chrome (Manifest V3) extension that turns a large, chronologicall
 - **Mood-mode rhythm** (`Focus` = U U U F, `Balanced` = U U F, `Chill` = U F F) mixing goal-relevant ("Useful") and high-enjoyment ("Fun") videos
 - **Theme-run limits** (at most 3 consecutive videos and at most 60 minutes on the same theme) so long stretches on a single topic never cause fatigue
 - **Safe preview & manual overrides** in the Chrome Side Panel before touching your real Watch Later playlist
-- **Paced UI apply** that drives YouTube's native "Move to top" action for the top $K$ items
+- **Paced UI apply** that drives YouTube's native "Move to top" action for the top $K$ items, and "Remove from Watch Later" for the videos you marked
 
 ---
 
@@ -63,7 +63,7 @@ The **Options** page has five sections: **Goals**, **AI and models**, **YouTube 
   - `Balanced` (`U U F` — 67% useful, 33% fun, default)
   - `Chill` (`U F F` — 33% useful, 67% fun)
 - **Queue Size ($K$) & Thresholds:** Default $K = 25$, Relevance Threshold = $5$, Fun Threshold = $6$.
-- **Apply Pacing:** Delay between consecutive "Move to top" actions when applying (`Fast` ~0.4 s, `Moderate` ~1.0 s default, `Slow` ~2.5 s, each with $\pm 25\%$ jitter).
+- **Apply Pacing:** Delay between consecutive actions (removals and moves) when applying (`Fast` ~0.4 s, `Moderate` ~1.0 s default, `Slow` ~2.5 s, each with $\pm 25\%$ jitter).
 
 ---
 
@@ -94,20 +94,27 @@ The **Options** page has five sections: **Goals**, **AI and models**, **YouTube 
    - In any preview row (or video score editor), edit the **theme**, **fun score**, or **per-goal relevance** and click **Save**.
    - Overridden values are marked with a manual badge (`*`) and take precedence over model scores — even across future rescoring runs when goals are edited.
    - Click **Revert** on any overridden video to restore the model-generated scores and rebuild the preview.
-6. **Apply Queue to Watch Later:**
+6. **Mark Videos for Removal:**
+   - **Remove**, on any video of the queue, of the other scored videos or of the low-relevance candidates, marks it for removal. Nothing changes on YouTube yet: the video leaves the queue, the next eligible one takes its place, and it appears under **Marked for removal**.
+   - **Undo** takes the mark away. Marks are kept when you close the Side Panel or the browser, or read the list again.
+7. **Apply to Watch Later:**
    - Reviewing or closing the preview leaves your Watch Later playlist untouched.
-   - When ready, click **Apply to Watch Later** and confirm. DeltaTube moves the top $K$ queued videos to the top of Watch Later in reverse order (from position $K$ up to position $1$), displaying a live progress bar and a **Cancel** button (which stops cleanly after the current move).
-7. **Export the list:**
+   - When ready, click **Apply to Watch Later** and confirm. One apply does everything: first it removes the marked videos, then it moves the top $K$ queued videos to the top of Watch Later in reverse order (from position $K$ up to position $1$). A live progress bar covers both, and **Cancel Apply** stops cleanly after the current action, even if another tab is in front. Closing and reopening the Side Panel keeps both. The list cannot be read again until the apply ends.
+   - The confirmation lists the titles to be removed. **Removals cannot be undone** after they are applied; you would have to save the video again on YouTube. You can still undo a mark during the apply, until its turn comes.
+   - Keep the Watch Later tab open on the playlist. The apply stops if it shows another page, and never touches another playlist.
+   - A video that could not be removed stays marked, so the next apply tries again.
+8. **Export the list:**
    - The download icon next to **Options** saves the last read list as `deltatube-watch-later-YYYY-MM-DD.json`: videos, scores (manual overrides included) and goals. API keys are never included. The icon is disabled until a list has been read.
-8. **Map:**
+9. **Map:**
    - The map icon in the header opens a page that shows Watch Later as islands of similar videos. **Build map** turns each video into an embedding with the embedding model set in Options, using the same provider and key as scoring. The OpenRouter default, `baai/bge-m3`, is paid (about US$0.01 per million tokens) and needs credits; with Gemini it is `gemini-embedding-001`. If a model fails, the next fallback redoes the whole list, so vectors are never mixed. Vectors are cached, so later only new videos, and those whose title, channel or description changed, are sent.
    - Islands and positions come from the embeddings. Each island is named after its most common theme, and star colours follow the lane scores.
    - The map looks like a night sky. Each video is a star, larger when the video is longer, and the longest one or two of each island have rays. The lines of a constellation join similar videos only, and a dotted line joins two related islands. The soft glow behind an island takes the colours of its videos. The tiny white stars in the background are decoration.
    - Two videos are linked only when they are clearly more alike than an ordinary pair of your list. Videos with the same theme need a little less, so scoring your list first gives a better map. Videos without an island sit in a separate **No close match** area as loose, dimmer stars, and the closest videos list shows only real matches, even if there are none.
    - Click a video to dive into its constellation: the stars become thumbnails and a panel shows the video's details and closest videos. **Watch on YouTube** in the panel, or a double click on a thumbnail, opens it. Click an island's name to see all its videos at once.
+   - **Remove from Watch Later** in the panel marks the video for removal, and **Undo removal** takes the mark away. A marked video stays in its place, grey with a dashed outline and a bin, or as a grey ring in the sky. It is removed from YouTube only by the next apply in the Side Panel; the map has no apply of its own.
    - **Esc**, **Back to map**, a click on empty sky or zooming out brings you back to where you were. The arrow keys go from video to video. If your system asks for reduced motion, the map changes view without the camera movement.
-9. **Cleanup Candidates:**
-   - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Cleanup Candidates** section at the bottom of the Side Panel with direct links so you can review or remove them.
+10. **Low-Relevance Candidates:**
+    - Videos with maximum goal relevance $< 3$ and fun $< 3$ are listed in the **Low-Relevance Candidates** section at the bottom of the Side Panel, with direct links to review them and **Remove** to mark them for removal.
 
 
 ---

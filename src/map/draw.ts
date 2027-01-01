@@ -44,6 +44,8 @@ const NEBULA = { margin: 120, step: 3, spread: 25, density: 0.34, opacity: 62, t
 const HALO = { reach: 4.6, stops: [[0, 0.55], [0.22, 0.25], [0.52, 0.06], [1, 0]] };
 const RAYS = { reach: 4.2, width: 0.7, opacity: 0.62 };
 const SKY = { stars: 1700, width: 2400, height: 1700 };
+/** A video marked for removal: no light and no lane colour. */
+const MARKED = { ring: '#b0b0b0', inside: '#0a0a0a', width: 1.5 };
 const DIMMED = { video: 0.14, nebula: 0.35 };
 /** Around a chosen video: its closest ones stay at full strength. */
 const AROUND = { sameIsland: 0.62, elsewhere: 0.4 };
@@ -245,6 +247,8 @@ export interface FrameState {
   byId: Map<string, Dot>;
   hoverId: string | null;
   selectedId: string | null;
+  /** Videos marked for removal, drawn as grey rings. */
+  marked: Set<string>;
   /** 0 in the sky, 1 once the thumbnails have taken the place of the stars. */
   reveal: number;
   /** How much the scale changed in this frame, during a dive. */
@@ -336,6 +340,18 @@ export function drawFrame(ctx: CanvasRenderingContext2D, state: FrameState): voi
           : AROUND.elsewhere;
     const loose = Boolean(layout.islands[island].area);
 
+    if (state.marked.has(dot.id)) {
+      ctx.globalAlpha = level;
+      ctx.fillStyle = MARKED.inside;
+      ctx.strokeStyle = MARKED.ring;
+      ctx.lineWidth = MARKED.width;
+      // The ring is drawn inwards, so the size still shows the length.
+      circle(ctx, x, y, r - MARKED.width / 2);
+      ctx.fill();
+      ctx.stroke();
+      continue;
+    }
+
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = level * (loose ? 0.5 : 1);
     const glow = r * HALO.reach;
@@ -401,7 +417,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: FrameState): void 
   const oy = canvas.height / 2 - ((minY + maxY) / 2) * scale;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (const dot of state.dots) {
-    ctx.fillStyle = LANE_COLORS[dot.lane];
+    ctx.fillStyle = state.marked.has(dot.id) ? MARKED.ring : LANE_COLORS[dot.lane];
     circle(ctx, dot.x * scale + ox, dot.y * scale + oy, 1.8);
     ctx.fill();
   }

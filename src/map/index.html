@@ -273,6 +273,21 @@
     .thumb.chosen { z-index: 2; width: 216px; height: 122px; outline: 2px solid #fff; }
     .thumb:is(:hover, :focus-visible) { z-index: 3; outline: 2px solid #fff; }
     .thumb:not(.chosen):is(:hover, :focus-visible) > .thumb-name { display: block; }
+    /* Marked for removal: grey, dashed and with a bin, so it never looks merely dimmed. */
+    .thumb-bin { display: none; }
+    .thumb.marked img, .panel.is-marked > .media img { filter: grayscale(1) brightness(0.4); }
+    .thumb.marked .thumb-lane { background: #8c8c8c !important; }
+    .thumb.marked .thumb-bin {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      color: #d4d4d4;
+    }
+    .thumb-bin svg { width: 22px; height: 22px; }
+    .thumb.marked:not(.chosen, :hover, :focus-visible) { outline: 1.5px dashed #a3a3a3; }
+    .thumb.marked:is(.chosen, :hover, :focus-visible) { outline-style: dashed; }
     .directions { position: absolute; inset: 0; pointer-events: none; }
     .direction {
       position: absolute;
@@ -366,6 +381,15 @@
     .track { height: 6px; overflow: hidden; border-radius: var(--dt-radius-full); background: #262626; }
     .track .fill { display: block; height: 100%; }
     button.watch { padding: 11px; border-radius: var(--dt-radius-md); }
+    .mark-removal { display: flex; align-items: center; justify-content: center; gap: 7px; }
+    .mark-notice {
+      padding: 10px 12px;
+      border: 1px solid var(--dt-status-warn-border);
+      border-radius: var(--dt-radius-md);
+      background: var(--dt-status-warn-subtle);
+      color: var(--dt-status-warn-text);
+      font-size: 0.75rem;
+    }
     .closest { display: flex; flex-direction: column; gap: 4px; }
     .no-match { color: var(--dt-text-secondary); font-size: 0.75rem; }
     .closest-row {

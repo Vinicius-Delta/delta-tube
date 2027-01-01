@@ -62,7 +62,7 @@ const pageVideo = (id: string, extra: Partial<Video> = {}): Video => ({
 function orchestrate(store: ScoreStore, fetchFn: typeof fetch, videos: Video[]) {
   return new BackgroundOrchestrator(store, new OpenRouterClient({ fetchFn, minIntervalMs: 0 }), {
     sendToActiveTab: async () => ({ ok: true, videos }),
-    broadcastEvent: () => {},
+    sendToTab: async () => ({ ok: true }), broadcastEvent: () => {},
   });
 }
 

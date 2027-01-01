@@ -1,6 +1,7 @@
 import { MoodMode, Override, QueuePriority, ScoreRecord, Video } from '../core';
 import { PrioritizerStatus } from '../background/orchestrator';
 import { ApplyProgressEvent, ApplyResult } from '../content/page-adapter';
+import { BIN_ICON } from '../icons';
 import { buildListExport, downloadJsonFile, listExportFileName } from './export';
 
 export interface SidePanelDeps {
@@ -12,13 +13,16 @@ export interface SidePanelDeps {
   changePriority?: (priority: QueuePriority) => Promise<PrioritizerStatus>;
   saveOverride: (videoId: string, override: Override) => Promise<PrioritizerStatus>;
   clearOverride: (videoId: string) => Promise<PrioritizerStatus>;
-  applyQueue: () => Promise<{
+  /** Marks a video for removal on the next apply, or undoes it. */
+  setMarked?: (videoId: string, marked: boolean) => Promise<PrioritizerStatus>;
+  /** `removeVideoIds` are the removals that the user confirmed. */
+  applyQueue: (removeVideoIds: string[]) => Promise<{
     ok: boolean;
     error?: string;
     applyResult?: ApplyResult;
     state: PrioritizerStatus;
   }>;
-  cancelApply: () => Promise<void>;
+  cancelApply: () => Promise<{ ok: boolean; error?: string } | void>;
   openOptions: () => void;
   openMap?: () => void;
   downloadFile?: (fileName: string, json: string) => void;
@@ -70,26 +74,56 @@ export function formatRelativeDate(
   return `${Math.floor(days / 365)}y ago`;
 }
 
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** "2 removals, 25 moves", without the ones there are none of. */
+function describePlan(removals: number, moves: number): string {
+  return [removals > 0 && plural(removals, 'removal'), moves > 0 && plural(moves, 'move')]
+    .filter(Boolean)
+    .join(', ');
+}
+
 /**
- * Builds the apply summary shown after an apply finishes. "Successfully applied" is only
- * used when every queued video was moved (nothing skipped, nothing failed).
+ * Builds the apply summary shown after an apply finishes. Full success is only claimed when
+ * every planned removal and move was done (nothing skipped, nothing failed).
  */
 export function formatApplySummary(r: ApplyResult): string {
+  const removed = r.removedVideoIds?.length ?? 0;
+  const removals = r.totalRemovals ?? 0;
+  const counts = [
+    removals > 0 && `${removed} of ${removals} removals`,
+    (r.totalMoves > 0 || removals === 0) && `${r.completedMoves} of ${r.totalMoves} moves`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
   if (r.cancelled) {
-    return `Apply cancelled: ${r.completedMoves} of ${r.totalMoves} moves completed.`;
+    return `Apply cancelled: ${counts} completed.`;
   }
   if (r.error) {
-    return `Apply stopped after ${r.completedMoves} of ${r.totalMoves} moves: ${r.error}`;
+    return `Apply stopped after ${counts}: ${r.error}`;
   }
   const skipped = r.skippedVideoIds?.length ?? 0;
   const failed = r.failedVideoIds?.length ?? 0;
   if (skipped === 0 && failed === 0) {
+    if (removals > 0) {
+      return r.totalMoves > 0
+        ? `Successfully removed ${plural(removed, 'video')} and moved ${r.completedMoves} to the top of Watch Later!`
+        : `Successfully removed ${plural(removed, 'video')} from Watch Later!`;
+    }
+    if (r.totalMoves === 0) return 'Nothing was changed: every removal was undone.';
     return `Successfully applied ${r.completedMoves} of ${r.totalMoves} videos to the top of Watch Later!`;
   }
   const parts: string[] = [];
   if (skipped > 0) parts.push(`${skipped} skipped (not found)`);
-  if (failed > 0) parts.push(`${failed} failed (move had no effect)`);
-  return `Moved ${r.completedMoves} of ${r.totalMoves} videos to the top of Watch Later. ${parts.join(', ')}.`;
+  if (failed > 0) parts.push(`${failed} failed (${removals > 0 ? 'no effect' : 'move had no effect'})`);
+  const done = [
+    removals > 0 && `removed ${removed} of ${plural(removals, 'video')}`,
+    (r.totalMoves > 0 || removals === 0) &&
+      `moved ${r.completedMoves} of ${r.totalMoves} videos to the top of Watch Later`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  return `${done[0].toUpperCase()}${done.slice(1)}. ${parts.join(', ')}.`;
 }
 
 export function formatViewCount(views: number | undefined): string | null {
@@ -111,12 +145,17 @@ export async function mountSidePanel(
   deps: SidePanelDeps
 ): Promise<{
   setApplyProgress: (progress: ApplyProgressEvent) => void;
+  /** Shows how an apply ended, in a panel that did not start it. */
+  showApplyResult: (result: ApplyResult) => Promise<void>;
   refreshState: () => Promise<void>;
 }> {
   let state = await deps.getState();
   let editingVideoId: string | null = null;
-  let confirmingApply = false;
+  /** The removals listed in the open confirmation, or null when it is closed. */
+  let confirming: string[] | null = null;
+  /** This panel started the apply and waits for its result. */
   let isApplying = false;
+  let cancelError: string | null = null;
   let isReadingList = false;
   let isScoringLocal = false;
   let isStoppingScoring = false;
@@ -148,7 +187,219 @@ export async function mountSidePanel(
     animateResequence = rankDeltas.size > 0;
   };
 
+  /** Also true for an apply that was started before this panel opened. */
+  const applyRunning = () => isApplying || Boolean(state.applying);
+
+  const readDisabled = () =>
+    isReadingList || isScoringLocal || Boolean(state.isScoring) || applyRunning();
+
+  const showSummary = (r: ApplyResult) => {
+    applySummaryMessage = formatApplySummary(r);
+    if (r.cancelled || r.error) {
+      applySummaryTone = 'is-stopped';
+    } else if (r.skippedVideoIds?.length || r.failedVideoIds?.length) {
+      applySummaryTone = 'is-partial';
+    } else {
+      applySummaryTone = 'is-success';
+    }
+  };
+
+  const marksChanged = () => confirming?.join() !== state.marked.join();
+
+  /** Remove, or Undo once the video is marked. `place` tells apart the lists it can be in. */
+  const markButton = (video: { id: string; title: string }, place: string) => {
+    const marked = state.marked.includes(video.id);
+    return `<button type="button" class="mark-btn ${marked ? 'secondary' : 'quiet'}" data-key="${place}:${escapeAttr(video.id)}" data-mark-id="${escapeAttr(video.id)}" aria-label="${marked ? 'Undo removal of' : 'Remove'} ${escapeAttr(video.title)}">${marked ? 'Undo' : `${BIN_ICON} Remove`}</button>`;
+  };
+
+  const markedVideos = () => {
+    const titles = new Map(state.videos.map((v) => [v.id, v.title]));
+    return state.marked.map((id) => ({ id, title: titles.get(id) ?? id }));
+  };
+
+  const renderApplyControls = () => {
+    const marked = markedVideos();
+    const moves = state.preview?.queue.length ?? 0;
+    const plan = describePlan(marked.length, moves);
+
+    let control: string;
+    if (applyRunning()) {
+      const p = applyProgress ?? state.applying;
+      const removals = p?.totalRemovals ?? 0;
+      const done = (p?.completedMoves ?? 0) + (p?.completedRemovals ?? 0);
+      const total = (p?.totalMoves ?? 0) + removals;
+      control = `<div class="apply-progress-panel" id="apply-progress-panel">
+          <div class="cue-status-line">
+            <span class="cue-dot" aria-hidden="true"></span>
+            <span>${removals > 0 ? 'Applying' : 'Applying queue'} to Watch Later... <strong>${done} / ${total}</strong> ${removals > 0 ? 'removals and moves' : 'moves'}</span>
+          </div>
+          <div class="progress-bar-outer">
+            <div class="progress-bar-inner" style="width: ${total > 0 ? Math.round((done / total) * 100) : 0}%"></div>
+          </div>
+          ${cancelError ? `<div class="alert alert-error" id="cancel-error" role="alert">${escapeHtml(cancelError)}</div>` : ''}
+          <button type="button" class="danger" id="cancel-apply-btn">Cancel Apply</button>
+        </div>`;
+    } else if (confirming) {
+      const question =
+        marked.length === 0
+          ? `Move these <strong>${moves}</strong> videos to the top of your YouTube Watch Later playlist?`
+          : `Remove <strong>${plural(marked.length, 'video')}</strong> from your YouTube Watch Later playlist${
+              moves > 0 ? ` and move <strong>${plural(moves, 'video')}</strong> to the top` : ''
+            }?`;
+      control = `<div class="alert alert-warn" id="apply-confirm-box">
+          <div>${question}</div>
+          ${
+            marked.length > 0
+              ? `<ul id="apply-confirm-removals">${marked.map((v) => `<li>${escapeHtml(v.title)}</li>`).join('')}</ul>
+          <div>Removals can't be undone after this.</div>`
+              : ''
+          }
+          <div class="alert-action-row">
+            <button type="button" id="confirm-apply-btn">Confirm Apply</button>
+            <button type="button" class="secondary" id="abort-apply-btn">Cancel</button>
+          </div>
+        </div>`;
+    } else {
+      control = `<button type="button" class="apply-queue-btn" id="start-apply-btn" ${plan && !isReadingList ? '' : 'disabled'}>Apply to Watch Later${plan ? ` (${plan})` : ''}</button>`;
+    }
+
+    return `
+      <div class="apply-controls-wrap" id="apply-controls">
+        ${control}
+        ${applySummaryMessage
+        ? `<div class="apply-summary-banner ${applySummaryTone}" id="apply-summary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              ${applySummaryTone === 'is-success'
+          ? '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
+          : '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>'
+        }
+            </svg>
+            <span>${escapeHtml(applySummaryMessage)}</span>
+          </div>`
+        : ''
+      }
+        ${marked.length > 0
+        ? `<div id="marked-list">
+            <h3>Marked for removal (${marked.length})</h3>
+            <ul>${marked
+          .map((v) => `<li><span>${escapeHtml(v.title)}</span>${markButton(v, 'marked')}</li>`)
+          .join('')}</ul>
+          </div>`
+        : ''
+      }
+      </div>
+    `;
+  };
+
+  /** Also used for the apply controls alone. `root` has the buttons that were just drawn. */
+  const bindApplyControls = (root: HTMLElement) => {
+    root.querySelectorAll<HTMLButtonElement>('.mark-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const videoId = btn.dataset.markId!;
+        const next = await deps.setMarked?.(videoId, !state.marked.includes(videoId));
+        if (next) state = next;
+        // Every video below moves up one place, which is no news.
+        rankDeltas = new Map();
+        animateResequence = false;
+        applySummaryMessage = null;
+        render();
+      });
+    });
+
+    root
+      .querySelector('#start-apply-btn')
+      ?.addEventListener('click', () => {
+        animateResequence = false;
+        confirming = [...state.marked];
+        applySummaryMessage = null;
+        render();
+        // On a scrolled page the titles could stay out of view, with Confirm under the pointer.
+        container.querySelector('#apply-confirm-box')?.scrollIntoView?.({ block: 'nearest' });
+      });
+
+    root
+      .querySelector('#abort-apply-btn')
+      ?.addEventListener('click', () => {
+        animateResequence = false;
+        confirming = null;
+        render();
+      });
+
+    root
+      .querySelector('#confirm-apply-btn')
+      ?.addEventListener('click', async () => {
+        animateResequence = false;
+        // The state may be newer than the screen while the user edits a score.
+        if (!confirming || marksChanged()) {
+          render();
+          return;
+        }
+        const removeVideoIds = confirming;
+        confirming = null;
+        isApplying = true;
+        cancelError = null;
+        applyProgress = {
+          completedMoves: 0,
+          totalMoves: state.preview?.queue.length ?? 0,
+          completedRemovals: 0,
+          totalRemovals: removeVideoIds.length,
+          skippedVideoIds: [],
+        };
+        render();
+
+        try {
+          const res = await deps.applyQueue(removeVideoIds);
+          state = res.state;
+          if (res.applyResult) showSummary(res.applyResult);
+        } catch {
+          // Chrome stopped the background meanwhile. The state says whether the apply goes on.
+          state = await deps.getState();
+        } finally {
+          isApplying = false;
+          if (!state.applying) applyProgress = null;
+          draw();
+        }
+      });
+
+    root
+      .querySelector('#cancel-apply-btn')
+      ?.addEventListener('click', async () => {
+        const res = await deps.cancelApply();
+        cancelError = res && !res.ok ? (res.error ?? 'The apply could not be cancelled.') : null;
+        if (applyRunning()) draw();
+      });
+  };
+
+  /**
+   * Draws the new state. While the user types in a score, only the apply controls are drawn, so
+   * that nothing typed is lost.
+   */
+  const draw = () => {
+    const typing =
+      container.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT';
+    if (!typing) {
+      render();
+      return;
+    }
+    if (confirming && marksChanged()) confirming = null;
+    const controls = container.querySelector('#apply-controls');
+    if (!controls) return;
+    controls.outerHTML = renderApplyControls();
+    bindApplyControls(container.querySelector<HTMLElement>('#apply-controls')!);
+    container.querySelector<HTMLButtonElement>('#read-list-btn')!.disabled = readDisabled();
+  };
+
   const render = () => {
+    // The list in the confirmation must be the one that is applied.
+    if (confirming && marksChanged()) confirming = null;
+    const focused = container.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement).closest<HTMLElement>('[data-key]')
+      : null;
+    const focusedTop = focused?.getBoundingClientRect().top ?? 0;
+    const otherScoredOpen =
+      container.querySelector<HTMLDetailsElement>('#other-scored-details')?.open ?? false;
+    const hasPreviewCard = !state.noGoalsConfigured && Boolean(state.preview);
+
     const goalNameMap = new Map<string, string>();
     const goalColorMap = new Map<string, string>();
     state.settings.goals.forEach((g, idx) => {
@@ -253,7 +504,7 @@ export async function mountSidePanel(
       }
 
         <div class="status-actions-row">
-          <button type="button" class="${totalVideos > 0 ? 'secondary' : ''}" id="read-list-btn" ${isReadingList || scoringActive ? 'disabled' : ''}>
+          <button type="button" class="${totalVideos > 0 ? 'secondary' : ''}" id="read-list-btn" ${readDisabled() ? 'disabled' : ''}>
             ${isReadingList ? 'Reading Watch Later...' : 'Read Watch Later List'}
           </button>
           <button type="button" id="score-pending-btn" ${state.noGoalsConfigured || state.pendingCount === 0 || scoringActive
@@ -298,7 +549,7 @@ export async function mountSidePanel(
       </div>
 
       <!-- 9.2 & 9.3 Preview Table, Goal Minute Totals, Mode Switch, and Overrides -->
-      ${!state.noGoalsConfigured && state.preview
+      ${hasPreviewCard && state.preview
         ? `
         <div class="card" id="preview-card">
           <div class="preview-header">
@@ -390,49 +641,7 @@ export async function mountSidePanel(
           </div>
 
           <!-- 9.4 Explicit Apply Controls -->
-          <div class="apply-controls-wrap" id="apply-controls">
-            ${isApplying
-          ? `<div class="apply-progress-panel" id="apply-progress-panel">
-                    <div class="cue-status-line">
-                      <span class="cue-dot" aria-hidden="true"></span>
-                      <span>Applying queue to Watch Later... <strong>${applyProgress?.completedMoves ?? 0} / ${applyProgress?.totalMoves ?? state.preview.queue.length}</strong> moves</span>
-                    </div>
-                    <div class="progress-bar-outer">
-                      <div class="progress-bar-inner" style="width: ${applyProgress && applyProgress.totalMoves > 0
-            ? Math.round(
-              (applyProgress.completedMoves /
-                applyProgress.totalMoves) *
-              100
-            )
-            : 0
-          }%"></div>
-                    </div>
-                    <button type="button" class="danger" id="cancel-apply-btn">Cancel Apply</button>
-                  </div>`
-          : confirmingApply
-            ? `<div class="alert alert-warn" id="apply-confirm-box">
-                      <div>Move these <strong>${state.preview.queue.length}</strong> videos to the top of your YouTube Watch Later playlist?</div>
-                      <div class="alert-action-row">
-                        <button type="button" id="confirm-apply-btn">Confirm Apply</button>
-                        <button type="button" class="secondary" id="abort-apply-btn">Cancel</button>
-                      </div>
-                    </div>`
-            : `<button type="button" class="apply-queue-btn" id="start-apply-btn" ${state.preview.queue.length === 0 ? 'disabled' : ''
-            }>Apply Queue to Watch Later (${state.preview.queue.length})</button>`
-        }
-            ${applySummaryMessage
-          ? `<div class="apply-summary-banner ${applySummaryTone}" id="apply-summary">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  ${applySummaryTone === 'is-success'
-            ? '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>'
-            : '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>'
-          }
-                </svg>
-                <span>${escapeHtml(applySummaryMessage)}</span>
-              </div>`
-          : ''
-        }
-          </div>
+          ${renderApplyControls()}
 
           <!-- Responsive Queue Card List -->
           <div id="preview-table" class="queue-card-list" role="list">
@@ -521,6 +730,7 @@ export async function mountSidePanel(
                           ${deltaBadgeHtml}
                           ${themeOverridden ? `<span class="manual-marker" title="Manually overridden">theme*</span>` : ''}
                           ${hasOverride ? `<span class="manual-marker" title="Score override active">overridden</span>` : ''}
+                          ${markButton(vid, 'queue')}
                         </div>
                       </div>
                     </div>
@@ -594,10 +804,12 @@ export async function mountSidePanel(
           </div>
 
           <!-- All Scored Videos Override Section (so videos currently outside top-K can also be boosted into the queue) -->
-          ${renderNonQueuedScoredVideos(state, editingVideoId)}
+          ${renderNonQueuedScoredVideos(state, editingVideoId, otherScoredOpen)}
         </div>
       `
-        : ''
+        : state.marked.length > 0 || applyRunning() || applySummaryMessage
+          ? `<div class="card" id="apply-card">${renderApplyControls()}</div>`
+          : ''
       }
 
       <!-- 9.4 Cleanup Candidates List -->
@@ -612,9 +824,10 @@ export async function mountSidePanel(
             ${state.preview.cleanup
           .map(
             (v) => `
-              <li>
-                <a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}&list=WL" target="_blank" rel="noreferrer">${escapeHtml(v.title)}</a>
-                <span class="cleanup-meta">(${escapeHtml(v.channel)} · ${formatDuration(v.durationSeconds)})</span>
+              <li${state.marked.includes(v.id) ? ' class="is-marked"' : ''}>
+                <div><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}&list=WL" target="_blank" rel="noreferrer">${escapeHtml(v.title)}</a>
+                <span class="cleanup-meta">(${state.marked.includes(v.id) ? 'Marked for removal' : `${escapeHtml(v.channel)} · ${formatDuration(v.durationSeconds)}`})</span></div>
+                ${markButton(v, 'cleanup')}
               </li>
             `
           )
@@ -627,6 +840,18 @@ export async function mountSidePanel(
     `;
 
     attachHandlers();
+
+    // Keep the focus, and keep the button under the pointer when a list above it grew.
+    if (focused) {
+      const all = Array.from(container.querySelectorAll<HTMLElement>('[data-key]'));
+      const same = all.find((b) => b.dataset.key === focused.dataset.key);
+      const moved = same ? same.getBoundingClientRect().top - focusedTop : 0;
+      if (moved) window.scrollBy(0, moved);
+      // A video that left this list still has its button in another one.
+      (same ?? all.find((b) => b.dataset.markId === focused.dataset.markId))?.focus({
+        preventScroll: true,
+      });
+    }
   };
 
   const renderOverrideEditor = (
@@ -678,7 +903,8 @@ export async function mountSidePanel(
 
   const renderNonQueuedScoredVideos = (
     st: PrioritizerStatus,
-    activeEditorId: string | null
+    activeEditorId: string | null,
+    keepOpen: boolean
   ) => {
     const queuedIds = new Set(st.preview?.queue.map((q) => q.video.id) ?? []);
     const otherScored = st.videos.filter(
@@ -691,7 +917,7 @@ export async function mountSidePanel(
     );
 
     return `
-      <details id="other-scored-details"${isEditorOpenInOther ? ' open' : ''}>
+      <details id="other-scored-details"${isEditorOpenInOther || keepOpen ? ' open' : ''}>
         <summary>
           Other Scored Videos Outside Target Queue (${otherScored.length})
         </summary>
@@ -701,7 +927,7 @@ export async function mountSidePanel(
           const eff = st.effectiveScores[v.id];
           const ov = st.overrides[v.id];
           return `
-                <div class="other-scored-row" data-other-video-id="${v.id}">
+                <div class="other-scored-row${st.marked.includes(v.id) ? ' is-marked' : ''}" data-other-video-id="${v.id}">
                   <div class="other-scored-info">
                     <strong>${escapeHtml(v.title)}</strong>
                     <span class="other-scored-meta">(${escapeHtml(eff.theme)} · Inspiring:${eff.inspiring} · Fun:${eff.fun})</span>
@@ -713,6 +939,7 @@ export async function mountSidePanel(
               ? `<button type="button" class="secondary revert-override-btn" data-video-id="${v.id}">Revert</button>`
               : ''
             }
+                    ${markButton(v, 'other')}
                   </div>
                 </div>
                 ${activeEditorId === v.id
@@ -912,54 +1139,7 @@ export async function mountSidePanel(
         });
       });
 
-    container
-      .querySelector('#start-apply-btn')
-      ?.addEventListener('click', () => {
-        animateResequence = false;
-        confirmingApply = true;
-        applySummaryMessage = null;
-        render();
-      });
-
-    container
-      .querySelector('#abort-apply-btn')
-      ?.addEventListener('click', () => {
-        animateResequence = false;
-        confirmingApply = false;
-        render();
-      });
-
-    container
-      .querySelector('#confirm-apply-btn')
-      ?.addEventListener('click', async () => {
-        animateResequence = false;
-        confirmingApply = false;
-        isApplying = true;
-        applyProgress = {
-          completedMoves: 0,
-          totalMoves: state.preview?.queue.length ?? 0,
-          skippedVideoIds: [],
-        };
-        render();
-
-        const res = await deps.applyQueue();
-        isApplying = false;
-        state = res.state;
-        if (res.applyResult) {
-          applySummaryMessage = formatApplySummary(res.applyResult);
-          const r = res.applyResult;
-          const skipped = r.skippedVideoIds?.length ?? 0;
-          const failed = r.failedVideoIds?.length ?? 0;
-          if (r.cancelled || r.error) {
-            applySummaryTone = 'is-stopped';
-          } else if (skipped > 0 || failed > 0) {
-            applySummaryTone = 'is-partial';
-          } else {
-            applySummaryTone = 'is-success';
-          }
-        }
-        render();
-      });
+    bindApplyControls(container);
 
     const allocBarWrap = container.querySelector('.goal-alloc-bar-wrap');
     const allocTooltip = container.querySelector<HTMLElement>('#goal-alloc-tooltip');
@@ -1031,12 +1211,18 @@ export async function mountSidePanel(
         });
       });
     }
+  };
 
-    container
-      .querySelector('#cancel-apply-btn')
-      ?.addEventListener('click', async () => {
-        await deps.cancelApply();
-      });
+  const refreshState = async () => {
+    state = await deps.getState();
+    if (!applyRunning()) {
+      applyProgress = null;
+      cancelError = null;
+    }
+    if (!state.isScoring) {
+      isScoringLocal = false;
+    }
+    draw();
   };
 
   render();
@@ -1044,23 +1230,14 @@ export async function mountSidePanel(
   return {
     setApplyProgress(progress: ApplyProgressEvent) {
       applyProgress = progress;
-      render();
+      draw();
     },
-    async refreshState() {
-      state = await deps.getState();
-      if (!state.isScoring) {
-        isScoringLocal = false;
-      }
-      if (
-        typeof document !== 'undefined' &&
-        document.activeElement &&
-        container.contains(document.activeElement) &&
-        document.activeElement.tagName === 'INPUT'
-      ) {
-        return;
-      }
-      render();
+    async showApplyResult(result: ApplyResult) {
+      if (isApplying) return;
+      showSummary(result);
+      await refreshState();
     },
+    refreshState,
   };
 }
 
@@ -1122,11 +1299,15 @@ if (typeof document !== 'undefined') {
           });
           return res.state;
         },
-        async applyQueue() {
-          return chrome.runtime.sendMessage({ type: 'APPLY_QUEUE' });
+        async setMarked(videoId, marked) {
+          const res = await chrome.runtime.sendMessage({ type: 'SET_MARKED', videoId, marked });
+          return res.state;
+        },
+        async applyQueue(removeVideoIds) {
+          return chrome.runtime.sendMessage({ type: 'APPLY_QUEUE', removeVideoIds });
         },
         async cancelApply() {
-          await chrome.runtime.sendMessage({ type: 'CANCEL_APPLY' });
+          return chrome.runtime.sendMessage({ type: 'CANCEL_APPLY' });
         },
         openOptions() {
           chrome.runtime.openOptionsPage?.();
@@ -1145,6 +1326,8 @@ if (typeof document !== 'undefined') {
       chrome.runtime.onMessage.addListener((message) => {
         if (message?.type === 'APPLY_PROGRESS_EVENT' && message.progress) {
           controller.setApplyProgress(message.progress);
+        } else if (message?.type === 'APPLY_ENDED_EVENT' && message.applyResult) {
+          void controller.showApplyResult(message.applyResult);
         } else if (message?.type === 'SCORING_PROGRESS_EVENT') {
           void controller.refreshState();
         }

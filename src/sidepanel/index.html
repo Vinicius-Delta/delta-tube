@@ -527,6 +527,71 @@
       background: var(--dt-status-danger-hover);
     }
 
+    button.quiet {
+      background: transparent;
+      color: var(--dt-text-secondary);
+    }
+
+    button.quiet:hover:not(:disabled) {
+      background: var(--dt-surface-hover);
+      color: var(--dt-text-primary);
+    }
+
+    .mark-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      padding: 4px 7px;
+      font-size: 0.6875rem;
+    }
+
+    .queue-card-badges-row .mark-btn {
+      margin-left: auto;
+    }
+
+    #marked-list h3 {
+      margin: 12px 0 2px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    #marked-list ul {
+      max-height: 220px;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      list-style: none;
+    }
+
+    #marked-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 2px 5px 0;
+      border-bottom: 1px solid var(--dt-border-subtle);
+      font-size: 0.75rem;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    #marked-list li:last-child {
+      border-bottom: none;
+    }
+
+    #apply-confirm-removals {
+      max-height: 180px;
+      margin: 6px 0;
+      padding-left: 18px;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+    }
+
+    .is-marked :is(strong, a) {
+      color: var(--dt-text-secondary);
+    }
+
     select,
     input {
       background: var(--dt-surface-inset);
@@ -1266,7 +1331,7 @@
 
     #cleanup-list {
       margin: 6px 0 0 0;
-      padding-left: 18px;
+      padding-left: 0;
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -1274,6 +1339,10 @@
     }
 
     #cleanup-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       color: var(--dt-text-primary);
       line-height: 1.35;
     }
