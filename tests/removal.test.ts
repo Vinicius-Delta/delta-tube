@@ -112,10 +112,11 @@ function fakePage(ids: string[]) {
       listeners.add(listener),
     removeEventListener: (_type: string, listener: (event: MessageEvent) => void) =>
       listeners.delete(listener),
-    postMessage: (data: unknown) =>
+    postMessage: (data: unknown): void => {
       setTimeout(() => {
         for (const l of [...listeners]) l({ source: win, data } as unknown as MessageEvent);
-      }, 0),
+      }, 0);
+    },
   };
   installMainWorldBridge(win as unknown as Window, document);
 
@@ -272,7 +273,7 @@ describe('Removing one video', () => {
       page.row(id)?.remove();
       setTimeout(() => page.addRow(id), 8);
     };
-    await expect(page.remove('a')).rejects.toBeInstanceOf(RemoveNotAppliedError);
+    await expect(page.remove('a', { settleMs: 200 })).rejects.toBeInstanceOf(RemoveNotAppliedError);
     expect(page.ids()).toContain('a');
   });
 
@@ -286,12 +287,22 @@ describe('Removing one video', () => {
   /** Holds back the replies about a click, as a busy page does. Later replies wait behind them. */
   function holdReplies(page: ReturnType<typeof fakePage>, ms: number) {
     const post = page.win.postMessage;
-    let until = 0;
+    // One queue and one timer: real messages never overtake each other.
+    let held: unknown[] | null = null;
+    let started = false;
     page.win.postMessage = (data: unknown) => {
       const message = data as { type: string; clicked?: boolean };
-      if (message.clicked && !until) until = Date.now() + ms;
-      const wait = message.type.endsWith('_DONE') ? until - Date.now() : 0;
-      return wait > 0 ? setTimeout(() => post(data), wait) : post(data);
+      if (message.clicked && !started) {
+        started = true;
+        held = [];
+        setTimeout(() => {
+          const replies = held ?? [];
+          held = null;
+          replies.forEach((reply) => post(reply));
+        }, ms);
+      }
+      if (held && message.type.endsWith('_DONE')) held.push(data);
+      else post(data);
     };
   }
 
@@ -305,8 +316,8 @@ describe('Removing one video', () => {
 
   it('waits for a late reply before it says that the video was not found', async () => {
     const page = fakePage(['a', 'b']);
-    // The reply is still on its way when the last try ends.
-    holdReplies(page, 500);
+    // Later than the request (300 ms) and an ordinary wait for the menus (300 ms) together.
+    holdReplies(page, 1000);
     await page.remove('a');
     expect(page.clicks).toEqual(['DELETE a']);
     expect(page.ids()).toEqual(['b']);
