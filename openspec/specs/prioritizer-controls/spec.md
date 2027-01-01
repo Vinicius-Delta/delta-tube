@@ -41,11 +41,15 @@ The system SHALL let the user select between supported AI providers (OpenRouter 
 - **THEN** unconfigured or default fallback models resolve to Gemini model presets rather than OpenRouter models
 
 ### Requirement: Disclose data sharing
-The options page SHALL state that video titles, channels, description excerpts, and goal descriptions are sent to the active provider (OpenRouter or Google Gemini) and its model providers, which may log them according to their terms.
+The options page SHALL state that video titles, channels, description excerpts, and goal descriptions are sent to the active provider (OpenRouter or Google Gemini) and its model providers, which may log them according to their terms. It SHALL also state that, when a YouTube API key is configured, video ids are sent to the YouTube Data API with that key.
 
 #### Scenario: Viewing provider settings
 - **WHEN** the user opens the scoring provider settings
 - **THEN** the data-sharing notice is visible reflecting the active provider
+
+#### Scenario: Viewing the YouTube API notice
+- **WHEN** the user opens Options
+- **THEN** the data-sharing notice says that video ids are sent to the YouTube Data API when a key is configured
 
 ### Requirement: Configure queue parameters
 The system SHALL let the user select the mood mode (Focus, Balanced, Chill), the default queue prioritization strategy ('relevance', 'most_recent_published', 'most_recent_added', 'most_popular'), and set K, the relevance threshold, the inspiring threshold, and the fun threshold, with defaults Balanced, 'relevance', 25, 5, 6, and 6.
@@ -165,3 +169,22 @@ When the user clicks the extension toolbar action button, the system SHALL open 
 #### Scenario: Watch Later tab not open in current window
 - **WHEN** the user clicks the extension action button and no tab in the current window is on the YouTube Watch Later playlist
 - **THEN** the system opens the side panel in the current window and creates a new active tab navigated to `https://www.youtube.com/playlist?list=WL`
+
+### Requirement: Configure YouTube API key
+The options page SHALL let the user save, test, replace and remove an optional YouTube Data API key, separate from the scoring provider key. A saved key SHALL only be shown masked and SHALL never be exposed to the YouTube page or to exported files.
+
+#### Scenario: Saving a key
+- **WHEN** the user enters a YouTube API key and saves
+- **THEN** the key is stored in the browser and shown masked as configured
+
+#### Scenario: Testing a key
+- **WHEN** the user tests a key
+- **THEN** the system makes one small request to the YouTube Data API and shows whether it was accepted or why it was refused
+
+#### Scenario: Removing a key
+- **WHEN** the user removes the key
+- **THEN** no further request is sent to the YouTube Data API and saved excerpts are kept
+
+#### Scenario: No key
+- **WHEN** no YouTube API key is configured
+- **THEN** scoring, the queue and the map remain usable and Options explains what the key adds
