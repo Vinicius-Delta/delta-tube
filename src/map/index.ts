@@ -1,6 +1,6 @@
 /**
- * The Watch Later map page: an overview of theme islands and, inside each island,
- * the videos as thumbnails with a detail panel.
+ * The Watch Later map page: a sky of theme islands. Choosing a video or an island dives
+ * into its constellation, where the stars become thumbnails, with a detail panel beside.
  */
 import {
   buildMapLayout,
@@ -20,13 +20,36 @@ import {
   drawFrame,
   drawMinimap,
   fitCamera,
-  paintTerrain,
+  paintNebula,
+  starRadius,
   Camera,
   Dot,
   FrameState,
-  Terrain,
+  Nebula,
   LANE_COLORS,
 } from './draw';
+import {
+  constellationLines,
+  islandBridges,
+  looseOffset,
+  videosWithRays,
+  Line,
+} from './constellation';
+import {
+  arrivalScale,
+  ARROWS,
+  cameraAt,
+  cameraOnIsland,
+  cameraOnVideo,
+  createFlight,
+  ease,
+  mix,
+  nextVideo,
+  revealAt,
+  spreadThumbs,
+  TIMES,
+  Point,
+} from './dive';
 
 export interface EmbedResponse {
   ok: boolean;
@@ -50,8 +73,6 @@ const LANE_LABELS: Record<MapLane, string> = {
   fun: 'Fun',
   none: 'Unsorted',
 };
-const NODE = { w: 80, h: 45 };
-const SELECTED = { w: 150, h: 84 };
 const MAX_RATE_LIMIT_RETRIES = 6;
 
 export function watchUrl(id: string): string {
@@ -127,16 +148,34 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
   let layout: MapLayout | null = null;
   let dots: Dot[] = [];
   let byId = new Map<string, Dot>();
-  let terrain: Terrain | null = null;
+  let nebula: Nebula | null = null;
+  let lines: Line[] = [];
+  let bridges: Line[] = [];
+  let rays = new Set<string>();
   let camera: Camera = { scale: 1, x: 0, y: 0 };
   let hoverId: string | null = null;
+  /** The island the person dived into; null in the sky. */
   let openIsland: number | null = null;
   let selectedId: string | null = null;
+  /** Positions of the stars in the sky. In a constellation they move to make room. */
+  let homes = new Map<string, Point>();
+  /** Where the person was before the first dive, to bring them back there. */
+  let sky: Camera | null = null;
+  const flight = createFlight();
+  /** On the way back to the sky, with the thumbnails still fading. */
+  let surfacing = false;
+  let reveal = 0;
+  let warp = 0;
+  /** Scale that fits the whole map. */
+  let wholeScale = 1;
+  /** Scale at which the thumbnails are at full size. */
+  let depth = 1;
+  /** Zooming out below this leaves the constellation. */
+  let leaveBelow = 0;
   let query = '';
   const laneFilter = new Set<MapLane>();
   let building = false;
   let stopRequested = false;
-  let needsFit = false;
 
   // ---------- static structure ----------
   const header = el('header', 'topbar');
@@ -166,6 +205,8 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
   const zoomOut = button('secondary', '−', () => zoomBy(1 / 1.3));
   zoomOut.setAttribute('aria-label', 'Zoom out');
   const zoomFit = button('secondary', 'Fit', () => {
+    if (openIsland !== null) return showOverview(true);
+    if (flight.active) return;
     fit();
     draw();
   });
@@ -173,16 +214,14 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
   zoom.append(zoomIn, zoomOut, zoomFit);
   controls.append(zoom, minimap);
 
-  const islandView = el('div', 'island-view');
-  const islandScroll = el('div', 'island-scroll');
-  const islandWorld = el('div', 'island-world');
-  islandScroll.append(islandWorld);
+  const thumbs = el('div', 'thumbs');
+  const thumbGroup = el('div', 'thumb-group');
+  thumbs.append(thumbGroup);
   const directions = el('div', 'directions');
-  islandView.append(islandScroll, directions);
   const panel = el('aside', 'panel');
   const notice = el('div', 'notice');
   notice.setAttribute('role', 'status');
-  stage.append(canvas, labels, hoverCard, legend, controls, islandView, notice);
+  stage.append(canvas, labels, hoverCard, thumbs, directions, legend, controls, notice);
   const body = el('div', 'body');
   body.append(stage, panel);
   root.replaceChildren(header, body);
@@ -191,6 +230,8 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     width: stage.clientWidth || 1280,
     height: stage.clientHeight || 720,
   });
+  /** The stage as it is without the detail panel. */
+  const fullSize = () => ({ ...size(), width: body.clientWidth || 1280 });
 
   const matches = (id: string): boolean => {
     if (laneFilter.size > 0 && !laneFilter.has(lanes.get(id) ?? 'none')) return false;
@@ -206,15 +247,23 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       ...size(),
       camera,
       layout,
-      terrain,
+      nebula,
+      lines,
+      bridges,
+      rays,
       dots,
       byId,
       hoverId,
+      selectedId,
+      reveal,
+      warp,
+      wholeScale,
       matches,
     };
 
   const placeLabels = () => {
     if (!layout) return;
+    labels.classList.toggle('far', camera.scale < 1);
     Array.from(labels.children).forEach((node, i) => {
       const island = layout!.islands[i];
       const label = node as HTMLElement;
@@ -225,7 +274,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
 
   const draw = () => {
     const state = frame();
-    if (!state || openIsland !== null) return;
+    if (!state) return;
     const ratio = window.devicePixelRatio || 1;
     const pixelWidth = Math.round(state.width * ratio);
     const pixelHeight = Math.round(state.height * ratio);
@@ -239,18 +288,25 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     }
     drawMinimap(minimap, state);
     placeLabels();
+    placeThumbs();
   };
 
   const fit = () => {
     if (!layout) return;
-    const { width, height } = size();
+    const { width, height } = fullSize();
     camera = fitCamera(layout, width, height);
+    wholeScale = camera.scale;
   };
 
   const zoomBy = (factor: number, at?: { x: number; y: number }) => {
+    if (flight.active) return;
+    if (openIsland !== null && factor < 1 && camera.scale * factor < leaveBelow) {
+      showOverview();
+      return;
+    }
     const { width, height } = size();
     const point = at ?? { x: width / 2, y: height / 2 };
-    const scale = Math.min(6, Math.max(0.2, camera.scale * factor));
+    const scale = Math.min(openIsland === null ? 6 : depth * 1.5, Math.max(0.2, camera.scale * factor));
     camera = {
       scale,
       x: point.x - ((point.x - camera.x) / camera.scale) * scale,
@@ -271,7 +327,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     let bestDistance = Infinity;
     for (const dot of dots) {
       const d = Math.hypot(dot.x * camera.scale + camera.x - x, dot.y * camera.scale + camera.y - y);
-      if (d < Math.max(7, dot.r * camera.scale + 3) && d < bestDistance) {
+      if (d < Math.max(9, starRadius(dot, camera.scale) + 5) && d < bestDistance) {
         best = dot;
         bestDistance = d;
       }
@@ -300,7 +356,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     const foot = el('div', 'hover-foot');
     const lane = el('span', 'lane', goalLine(video.id));
     lane.style.setProperty('--lane', LANE_COLORS[dot.lane]);
-    foot.append(lane, el('span', 'open-hint', 'Click to open ↗'));
+    foot.append(lane, el('span', 'open-hint', 'Click for details'));
     hoverCard.replaceChildren(
       media,
       el('div', 'title', video.title),
@@ -316,16 +372,25 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     canvas.style.cursor = 'pointer';
   };
 
+  const onStage = (e: MouseEvent) => {
+    const box = stage.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
+  };
+
+  // Thumbnails can cover the sky, so a drag may start on one of them too.
   let drag: { x: number; y: number; moved: boolean } | null = null;
-  canvas.addEventListener('pointerdown', (e) => {
-    drag = { x: e.clientX, y: e.clientY, moved: false };
-    canvas.setPointerCapture?.(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', (e) => {
+  const startDrag = (e: PointerEvent) => {
+    if (!flight.active && e.button === 0) drag = { x: e.clientX, y: e.clientY, moved: false };
+  };
+  canvas.addEventListener('pointerdown', startDrag);
+  thumbs.addEventListener('pointerdown', startDrag);
+  stage.addEventListener('pointermove', (e) => {
     if (drag) {
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (drag.moved || Math.hypot(dx, dy) > 4) {
+        // With the capture, letting go over a thumbnail does not count as a click on it.
+        if (!drag.moved) canvas.setPointerCapture?.(e.pointerId);
         drag = { x: e.clientX, y: e.clientY, moved: true };
         camera = { ...camera, x: camera.x + dx, y: camera.y + dy };
         hideHover();
@@ -333,23 +398,32 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
       }
       return;
     }
-    const dot = dotAt(e.offsetX, e.offsetY);
+    if (flight.active || e.target !== canvas) return;
+    const at = onStage(e);
+    const dot = dotAt(at.x, at.y);
+    if (!dot && !hoverId) return;
     if (dot?.id === hoverId) return;
     if (dot) showHover(dot);
     else hideHover();
     draw();
   });
-  canvas.addEventListener('pointerup', (e) => {
-    const wasDrag = drag?.moved;
+  window.addEventListener('pointercancel', () => (drag = null));
+  window.addEventListener('pointerup', (e) => {
+    const clicked = drag && !drag.moved;
     drag = null;
-    if (wasDrag || !layout) return;
-    const dot = dotAt(e.offsetX, e.offsetY);
+    if (!clicked || e.target !== canvas || flight.active || !layout) return;
+    const at = onStage(e);
+    const dot = dotAt(at.x, at.y);
     if (dot) {
-      deps.openVideo(watchUrl(dot.id));
+      dive(dot.id);
       return;
     }
-    const wx = (e.offsetX - camera.x) / camera.scale;
-    const wy = (e.offsetY - camera.y) / camera.scale;
+    if (openIsland !== null) {
+      showOverview();
+      return;
+    }
+    const wx = (at.x - camera.x) / camera.scale;
+    const wy = (at.y - camera.y) / camera.scale;
     const island = layout.islands.find((i) =>
       i.area
         ? Math.abs(i.x - wx) <= i.area.width / 2 && Math.abs(i.y - wy) <= i.area.height / 2
@@ -362,114 +436,137 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     hideHover();
     draw();
   });
-  canvas.addEventListener(
+  stage.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      zoomBy(Math.exp(-e.deltaY * 0.0015), { x: e.offsetX, y: e.offsetY });
+      zoomBy(Math.exp(-e.deltaY * 0.0015), onStage(e));
     },
     { passive: false }
   );
 
-  // ---------- island view ----------
+  // ---------- thumbnails of the open constellation ----------
   const nodes = new Map<string, HTMLButtonElement>();
-  let edgeLayer: SVGSVGElement | null = null;
-  let base: { id: string; x: number; y: number }[] = [];
+  let thumbsIsland: number | null = null;
 
-  let arranged: { id: string | null; positions: Map<string, { x: number; y: number }> } | null = null;
+  /** False while the stars travel and the thumbnails wait where they will end up. */
+  let followStars = true;
+  const seats = new Map<string, Point>();
 
-  /** Spreads thumbnails so none overlap, keeping similar videos side by side. */
-  const arrange = (): Map<string, { x: number; y: number }> => {
-    if (arranged && arranged.id === selectedId) return arranged.positions;
-    const out = base.map((p) => ({ ...p }));
-    const boxes = out.map((p) => (p.id === selectedId ? SELECTED : NODE));
-    const rounds = out.length > 250 ? 220 : 500;
-    for (let it = 0; it < rounds; it++) {
-      let moved = false;
-      for (let i = 0; i < out.length; i++) {
-        for (let j = i + 1; j < out.length; j++) {
-          const dx = out[j].x - out[i].x;
-          const dy = out[j].y - out[i].y;
-          const wantX = (boxes[i].w + boxes[j].w) / 2 + 13;
-          const wantY = (boxes[i].h + boxes[j].h) / 2 + 13;
-          const ox = wantX - Math.abs(dx);
-          const oy = wantY - Math.abs(dy);
-          if (ox <= 0 || oy <= 0) continue;
-          moved = true;
-          if (ox / wantX < oy / wantY) {
-            const push = ox * 0.3 * (dx < 0 ? -1 : 1);
-            out[i].x -= push;
-            out[j].x += push;
-          } else {
-            const push = oy * 0.3 * (dy < 0 ? -1 : 1);
-            out[i].y -= push;
-            out[j].y += push;
-          }
-        }
-      }
-      if (!moved) break;
-    }
-    arranged = { id: selectedId, positions: new Map(out.map((p) => [p.id, { x: p.x, y: p.y }])) };
-    return arranged.positions;
-  };
-
-  const updateIsland = (center: boolean) => {
-    if (openIsland === null || !layout || !edgeLayer) return;
-    const positions = arrange();
-    const xs = [...positions.values()].map((p) => p.x);
-    const ys = [...positions.values()].map((p) => p.y);
-    const view = size();
-    const spanX = Math.max(...xs) - Math.min(...xs) + 280;
-    const spanY = Math.max(...ys) - Math.min(...ys) + 220;
-    const width = Math.max(view.width, spanX);
-    const height = Math.max(view.height, spanY);
-    const offsetX = width / 2 - (Math.max(...xs) + Math.min(...xs)) / 2;
-    const offsetY = height / 2 - (Math.max(...ys) + Math.min(...ys)) / 2;
-    islandWorld.style.width = `${width}px`;
-    islandWorld.style.height = `${height}px`;
-    edgeLayer.setAttribute('width', String(width));
-    edgeLayer.setAttribute('height', String(height));
-
-    const near = new Set((layout.neighbors.get(selectedId ?? '') ?? []).map((n) => n.id));
+  /** Puts thumbnails in the group, in pixels at full size from the middle of the island. */
+  const seatThumbs = (island: MapIsland, places: Map<string, Point>, onlySeen = false) => {
+    const { width, height } = size();
     nodes.forEach((node, id) => {
-      const p = positions.get(id)!;
-      node.style.left = `${p.x + offsetX}px`;
-      node.style.top = `${p.y + offsetY}px`;
-      node.classList.toggle('selected', id === selectedId);
-      node.classList.toggle('near', near.has(id));
-      node.classList.toggle('dimmed', !matches(id));
-      node.setAttribute('aria-pressed', String(id === selectedId));
+      const place = places.get(id);
+      if (!place) return;
+      if (onlySeen) {
+        const x = place.x * camera.scale + camera.x;
+        const y = place.y * camera.scale + camera.y;
+        if (x < -130 || y < -80 || x > width + 130 || y > height + 80) return;
+      }
+      const seat = { x: (place.x - island.x) * depth, y: (place.y - island.y) * depth };
+      const old = seats.get(id);
+      if (old && Math.abs(old.x - seat.x) < 0.1 && Math.abs(old.y - seat.y) < 0.1) return;
+      seats.set(id, seat);
+      node.style.left = `${seat.x}px`;
+      node.style.top = `${seat.y}px`;
     });
-
-    const lines: SVGLineElement[] = [];
-    const seen = new Set<string>();
-    const link = (a: string, b: string, strong: boolean) => {
-      const from = positions.get(a);
-      const to = positions.get(b);
-      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (!from || !to || seen.has(key)) return;
-      seen.add(key);
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('x1', String(from.x + offsetX));
-      line.setAttribute('y1', String(from.y + offsetY));
-      line.setAttribute('x2', String(to.x + offsetX));
-      line.setAttribute('y2', String(to.y + offsetY));
-      if (strong) line.setAttribute('class', 'strong');
-      lines.push(line);
-    };
-    if (selectedId) near.forEach((id) => link(selectedId!, id, true));
-    for (const { id } of base) {
-      for (const n of (layout.neighbors.get(id) ?? []).slice(0, 2)) link(id, n.id, false);
-    }
-    edgeLayer.replaceChildren(...lines);
-
-    if (center && selectedId) {
-      const p = positions.get(selectedId)!;
-      islandScroll.scrollLeft = p.x + offsetX - view.width / 2;
-      islandScroll.scrollTop = p.y + offsetY - view.height / 2;
-    }
   };
 
+  // The group moves as one. Moving each thumbnail made an island of 130 stutter.
+  const placeThumbs = () => {
+    if (nodes.size === 0 || !layout || thumbsIsland === null) return;
+    const island = layout.islands[thumbsIsland];
+    // In a slide the ones out of view wait for the last frame.
+    if (followStars) seatThumbs(island, byId, flight.active);
+    const x = island.x * camera.scale + camera.x;
+    const y = island.y * camera.scale + camera.y;
+    thumbGroup.style.transform = `translate(${x}px, ${y}px) scale(${camera.scale / depth})`;
+    thumbs.style.opacity = String(reveal);
+    thumbs.style.visibility = reveal > 0 ? '' : 'hidden';
+  };
+
+  const markThumbs = () => {
+    const near = selectedId
+      ? new Set((layout?.neighbors.get(selectedId) ?? []).map((n) => n.id))
+      : null;
+    nodes.forEach((node, id) => {
+      const chosen = id === selectedId;
+      node.classList.toggle('chosen', chosen);
+      node.classList.toggle('near', Boolean(near?.has(id)));
+      node.classList.toggle('far-off', Boolean(near) && !chosen && !near!.has(id));
+      node.classList.toggle('left-out', !matches(id));
+      node.setAttribute('aria-pressed', String(chosen));
+    });
+  };
+
+  const clearThumbs = () => {
+    nodes.clear();
+    seats.clear();
+    thumbsIsland = null;
+    thumbGroup.replaceChildren();
+  };
+
+  let firstClick: string | null = null;
+  const fillThumbs = (island: MapIsland) => {
+    clearThumbs();
+    thumbsIsland = island.index;
+    for (const id of island.videoIds) {
+      const video = videos.get(id)!;
+      const node = button('thumb', '', () => {
+        if (!flight.active && id !== selectedId) dive(id);
+      });
+      node.setAttribute('aria-label', video.title);
+      // A double click opens the video it started on, even if the thumbnails moved meanwhile.
+      node.addEventListener('click', (e) => {
+        if (e.detail < 2) firstClick = id;
+      });
+      node.addEventListener('dblclick', () => {
+        if (firstClick === id) deps.openVideo(watchUrl(id));
+      });
+      const lane = el('span', 'thumb-lane');
+      lane.style.background = LANE_COLORS[lanes.get(id) ?? 'none'];
+      node.append(
+        thumbnail(id, ''),
+        lane,
+        el('span', 'duration', duration(video.durationSeconds)),
+        el('span', 'thumb-name', video.title)
+      );
+      nodes.set(id, node);
+      thumbGroup.append(node);
+    }
+
+    directions.replaceChildren(
+      ...island.linked.map((other) => {
+        const target = layout!.islands[other];
+        const angle = Math.atan2(target.y - island.y, target.x - island.x);
+        const chip = button('direction', `${target.name} →`, () => showIsland(other));
+        chip.style.left = `${50 + Math.cos(angle) * 43}%`;
+        chip.style.top = `${50 + Math.sin(angle) * 46.5}%`;
+        return chip;
+      })
+    );
+
+    const members = island.videoIds.map((id) => videos.get(id)!);
+    crumb.textContent = `/ ${island.name}`;
+    crumb.append(el('span', 'crumb-count', `${members.length} videos · ${hours(members)}`));
+  };
+
+  // Tab can reach a thumbnail outside the view: bring it in.
+  thumbs.addEventListener('focusin', (e) => {
+    const id = [...nodes].find(([, node]) => node === e.target)?.[0];
+    const dot = id ? byId.get(id) : undefined;
+    if (!dot || flight.active || drag) return;
+    const { width, height } = size();
+    const inside = (value: number, length: number) => Math.max(80, Math.min(length - 80, value)) - value;
+    const dx = inside(dot.x * camera.scale + camera.x, width);
+    const dy = inside(dot.y * camera.scale + camera.y, height);
+    if (!dx && !dy) return;
+    camera = { ...camera, x: camera.x + dx, y: camera.y + dy };
+    draw();
+  });
+
+  // ---------- detail panel ----------
   const scoreRow = (label: string, value: number, color: string) => {
     const row = el('div', 'score');
     const track = el('span', 'track');
@@ -504,7 +601,12 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     const near = layout.neighbors.get(video.id) ?? [];
     if (near.length === 0) pills.append(el('span', 'pill', UNMATCHED_NAME));
 
-    const parts: Node[] = [media, el('h2', '', video.title), el('div', 'meta', details(video)), pills];
+    const head = el('div', 'panel-head');
+    const close = button('icon-close', '', () => closeDetails());
+    close.setAttribute('aria-label', 'Close details');
+    head.append(el('span', '', layout.islands[layout.points.get(video.id)!.island].name), close);
+
+    const parts: Node[] = [head, media, el('h2', '', video.title), el('div', 'meta', details(video)), pills];
     if (score) {
       const scores = el('div', 'scores');
       if (data.settings.goals.length > 0) {
@@ -526,7 +628,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     for (const { id } of near) {
       const other = videos.get(id);
       if (!other) continue;
-      const row = button('closest-row', '', () => select(id));
+      const row = button('closest-row', '', () => dive(id));
       const text = el('span', 'closest-text');
       text.append(
         el('span', 'closest-title', other.title),
@@ -541,98 +643,206 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
         ? list
         : el('p', 'no-match', 'Nothing in your list is close enough to this video.')
     );
+    const scroll = panel.dataset.video === video.id ? panel.scrollTop : 0;
+    panel.dataset.video = video.id;
     panel.replaceChildren(...parts);
-    panel.scrollTop = 0;
+    panel.scrollTop = scroll;
   };
 
-  const select = (id: string) => {
-    if (!layout) return;
-    const island = layout.points.get(id)?.island;
-    if (island === undefined) return;
-    if (island !== openIsland) {
-      showIsland(island, id);
-      return;
-    }
-    selectedId = id;
-    renderPanel();
-    updateIsland(true);
-    nodes.get(id)?.focus?.({ preventScroll: true });
-  };
+  // ---------- diving and coming back ----------
+  interface Landing {
+    camera: Camera;
+    /** Where the stars end up. Those left out go home. */
+    places: Map<string, Point>;
+    reveal: number;
+    /** The video that stays the centre of the movement, or else a point of the map. */
+    anchor: string | null;
+    middle: Point;
+    ms: number;
+    lift?: number;
+    /** The thumbnails move with their stars, instead of waiting in their final places. */
+    follow?: boolean;
+    done?: () => void;
+  }
 
-  const showIsland = (index: number, videoId?: string) => {
-    if (!layout) return;
-    const island: MapIsland = layout.islands[index];
-    openIsland = index;
+  /** The only way the camera travels: dives, slides, flights between islands and the way back. */
+  const fly = (to: Landing) => {
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const start = new Map<string, Point>(dots.map((d) => [d.id, { x: d.x, y: d.y }]));
+    const end = (id: string) => to.places.get(id) ?? homes.get(id)!;
+    const shown = reveal;
+    const move = {
+      from: camera,
+      to: to.camera,
+      start: to.anchor ? start.get(to.anchor)! : to.middle,
+      end: to.anchor ? end(to.anchor) : to.middle,
+      lift: to.lift ?? 0,
+    };
+    drag = null;
     hideHover();
-    root.classList.add('in-island');
-
-    const central = island.videoIds
-      .map((id) => layout!.points.get(id)!)
-      .sort(
-        (a, b) =>
-          Math.hypot(a.x - island.x, a.y - island.y) - Math.hypot(b.x - island.x, b.y - island.y)
-      )[0];
-    selectedId = videoId ?? central.id;
-
-    // Grow the island until the thumbnails have room.
-    const needed = Math.sqrt((island.videoIds.length * 93 * 58 * 1.6) / Math.PI);
-    const spread = Math.max(1, needed / island.radius);
-    base = island.videoIds.map((id) => {
-      const p = layout!.points.get(id)!;
-      return { id, x: (p.x - island.x) * spread, y: (p.y - island.y) * spread };
+    followStars = Boolean(to.follow);
+    if (!followStars && openIsland !== null) seatThumbs(layout!.islands[openIsland], to.places);
+    thumbs.classList.toggle('flying', !followStars);
+    flight.start(calm ? 0 : to.ms, (t) => {
+      const e = ease(t);
+      const before = camera.scale;
+      camera = cameraAt(move, e);
+      warp = t < 1 ? Math.log(camera.scale / before) : 0;
+      reveal = revealAt(shown, to.reveal, e);
+      for (const dot of dots) {
+        const a = start.get(dot.id)!;
+        const b = end(dot.id);
+        dot.x = mix(a.x, b.x, e);
+        dot.y = mix(a.y, b.y, e);
+      }
+      if (t === 1) {
+        thumbs.classList.remove('flying');
+        followStars = !surfacing;
+        to.done?.();
+      }
+      draw();
     });
-
-    nodes.clear();
-    arranged = null;
-    edgeLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    edgeLayer.setAttribute('class', 'edges');
-    islandWorld.replaceChildren(edgeLayer);
-    for (const id of island.videoIds) {
-      const video = videos.get(id)!;
-      const node = button('node', '', () => select(id));
-      node.title = video.title;
-      node.setAttribute('aria-label', video.title);
-      const mark = el('span', 'node-lane');
-      mark.style.background = LANE_COLORS[lanes.get(id) ?? 'none'];
-      node.append(el('span', 'node-name', video.title), thumbnail(id, ''), mark);
-      node.addEventListener('dblclick', () => deps.openVideo(watchUrl(id)));
-      nodes.set(id, node);
-      islandWorld.append(node);
-    }
-
-    directions.replaceChildren(
-      ...island.linked.map((other) => {
-        const target = layout!.islands[other];
-        const angle = Math.atan2(target.y - island.y, target.x - island.x);
-        const chip = button('direction', `${target.name} →`, () => showIsland(other));
-        chip.style.left = `${50 + Math.cos(angle) * 40}%`;
-        chip.style.top = `${50 + Math.sin(angle) * 44}%`;
-        return chip;
-      })
-    );
-
-    const members = island.videoIds.map((id) => videos.get(id)!);
-    crumb.textContent = `/ ${island.name}`;
-    crumb.append(el('span', 'crumb-count', `${members.length} videos · ${hours(members)}`));
-    renderPanel();
-    updateIsland(true);
   };
 
-  const showOverview = () => {
+  /** Opens a constellation and says what kind of move leads there. */
+  const enter = (index: number, instant: boolean) => {
+    if (openIsland === null && !surfacing) sky = camera;
+    const fresh = openIsland !== index;
+    const between = openIsland !== null && fresh;
+    surfacing = false;
+    openIsland = index;
+    if (fresh) {
+      reveal = 0;
+      fillThumbs(layout!.islands[index]);
+    }
+    root.classList.add('zoomed');
+    return {
+      fresh,
+      ms: instant ? 0 : fresh ? TIMES.dive : TIMES.slide,
+      lift: between ? 0.7 : 0,
+      follow: !fresh,
+    };
+  };
+
+  const land = (island: MapIsland, chosen: string | null) => {
+    depth = arrivalScale(island, wholeScale);
+    const places = spreadThumbs(island, homes, chosen, depth);
+    const whole = cameraOnIsland(places, depth, size());
+    // A large island is framed from further away, and that must not count as leaving.
+    leaveBelow = Math.min(depth * 0.45, whole.scale * 0.7);
+    markThumbs();
+    return { places, whole };
+  };
+
+  const dive = (id: string, instant = false) => {
+    const point = layout?.points.get(id);
+    if (!layout || !point) return;
+    const island = layout.islands[point.island];
+    const { fresh, ...pace } = enter(point.island, instant);
+    selectedId = id;
+    root.classList.add('has-details');
+    renderPanel();
+    const { places } = land(island, id);
+    const scale = fresh || camera.scale < depth * 0.8 ? depth : camera.scale;
+    fly({
+      camera: cameraOnVideo(places.get(id)!, island, scale, size()),
+      places,
+      reveal: 1,
+      anchor: id,
+      middle: island,
+      ...pace,
+    });
+    if (!instant) nodes.get(id)?.focus({ preventScroll: true });
+  };
+
+  /** The whole constellation, with no video chosen. */
+  const showIsland = (index: number, instant = false) => {
+    if (!layout) return;
+    const island = layout.islands[index];
+    const { fresh: _, ...pace } = enter(index, instant);
+    selectedId = null;
+    root.classList.remove('has-details');
+    renderPanel();
+    const { places, whole } = land(island, null);
+    fly({ camera: whole, places, reveal: 1, anchor: null, middle: island, ...pace });
+    if (!instant) canvas.focus({ preventScroll: true });
+  };
+
+  const closeDetails = () => {
+    if (openIsland !== null) showIsland(openIsland);
+  };
+
+  /** Takes away what belongs to a constellation, except the thumbnails that are still fading. */
+  const leave = () => {
     openIsland = null;
     selectedId = null;
-    root.classList.remove('in-island');
+    root.classList.remove('zoomed', 'has-details');
     crumb.textContent = '';
-    panel.replaceChildren();
-    islandWorld.replaceChildren();
     directions.replaceChildren();
-    nodes.clear();
-    if (needsFit) {
-      needsFit = false;
-      fit();
-    }
-    draw();
+    renderPanel();
   };
+
+  /** The sky at rest, without a move. */
+  const rest = () => {
+    flight.cancel();
+    leave();
+    surfacing = false;
+    reveal = 0;
+    warp = 0;
+    clearThumbs();
+    for (const dot of dots) Object.assign(dot, homes.get(dot.id));
+  };
+
+  /** Back to the sky: to where the person was, or to the whole map. */
+  const showOverview = (whole = false) => {
+    if (openIsland === null || !layout) return;
+    const middle = layout.islands[openIsland];
+    const anchor = selectedId;
+    const { width, height } = fullSize();
+    leave();
+    surfacing = true;
+    canvas.focus({ preventScroll: true });
+    fly({
+      camera: whole || !sky ? fitCamera(layout, width, height) : sky,
+      places: new Map(),
+      reveal: 0,
+      anchor,
+      middle,
+      ms: TIMES.surface,
+      done: () => {
+        surfacing = false;
+        clearThumbs();
+      },
+    });
+  };
+
+  canvas.tabIndex = 0;
+  canvas.setAttribute('role', 'application');
+  canvas.setAttribute(
+    'aria-label',
+    'Map of videos. Arrow keys go to the nearest video, Escape goes back to the whole map.'
+  );
+  stage.addEventListener('keydown', (e) => {
+    const way = ARROWS[e.key];
+    if (!way || (e.target !== canvas && !thumbs.contains(e.target as Node))) return;
+    e.preventDefault();
+    if (flight.active) return;
+    const open = dots.filter((d) => matches(d.id));
+    const focused = [...nodes].find(([, node]) => node === document.activeElement)?.[0];
+    const from = byId.get(selectedId ?? focused ?? '');
+    if (from) {
+      const next = nextVideo(from, open, way);
+      if (next) dive(next.id);
+      return;
+    }
+    // Nothing to start from: take the video nearest to the middle of the view.
+    const { width, height } = size();
+    const x = (width / 2 - camera.x) / camera.scale;
+    const y = (height / 2 - camera.y) / camera.scale;
+    const away = (d: Dot) => Math.hypot(d.x - x, d.y - y);
+    const first = open.reduce<Dot | null>((a, b) => (a && away(a) <= away(b) ? a : b), null);
+    if (first) dive(first.id);
+  });
 
   // ---------- header ----------
   const renderChips = () => {
@@ -644,7 +854,7 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
           if (laneFilter.has(lane)) laneFilter.delete(lane);
           else laneFilter.add(lane);
           renderChips();
-          refresh();
+          draw();
         });
         chip.setAttribute('aria-pressed', String(laneFilter.has(lane)));
         const dot = el('span', 'chip-dot');
@@ -655,19 +865,15 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     );
   };
 
-  const refresh = () => {
-    if (openIsland === null) draw();
-    else updateIsland(false);
-  };
-
   search.addEventListener('input', () => {
     query = search.value.trim().toLowerCase();
-    refresh();
+    markThumbs();
+    draw();
   });
   search.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !query || !layout) return;
     const first = dots.find((d) => matches(d.id));
-    if (first) select(first.id);
+    if (first) dive(first.id);
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && openIsland !== null) showOverview();
@@ -677,9 +883,19 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     }
   });
   window.addEventListener('resize', () => {
-    if (openIsland === null) fit();
-    else needsFit = true;
-    refresh();
+    if (!layout) return;
+    if (openIsland === null) {
+      rest();
+      fit();
+      draw();
+      return;
+    }
+    // The old view of the sky no longer fits this window.
+    const { width, height } = fullSize();
+    sky = fitCamera(layout, width, height);
+    wholeScale = sky.scale;
+    if (selectedId) dive(selectedId, true);
+    else showIsland(openIsland, true);
   });
 
   // ---------- notices and building ----------
@@ -774,9 +990,19 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
 
   const apply = () => {
     // A new score or a new video must not throw the person out of where they were.
-    const previous = openIsland === null ? null : selectedId;
+    const chosen = selectedId;
+    const members = openIsland === null ? [] : layout!.islands[openIsland].videoIds;
     const before = dots.map((d) => d.id).join();
-    const view = camera;
+    const view = openIsland !== null || surfacing ? sky : camera;
+    const onScreen = (id: string): Point => {
+      const dot = byId.get(id)!;
+      return { x: dot.x * camera.scale + camera.x, y: dot.y * camera.scale + camera.y };
+    };
+    const held = chosen && !flight.active ? onScreen(chosen) : null;
+    const focusedThumb = thumbs.contains(document.activeElement);
+    const inside = camera;
+    flight.cancel();
+    surfacing = false;
     videos = new Map(data.videos.map((v) => [v.id, v]));
     const onMap = data.videos.filter((v) => data.vectors[v.id]);
     lanes = new Map(
@@ -794,18 +1020,25 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
           )
         : null;
     dots = layout
-      ? [...layout.points.values()].map((p) => ({
-          id: p.id,
-          x: p.x,
-          y: p.y,
-          r: dotRadius(videos.get(p.id)!.durationSeconds),
-          lane: lanes.get(p.id) ?? 'none',
-        }))
+      ? [...layout.points.values()].map((p) => {
+          const shift = layout!.islands[p.island].area ? looseOffset(p.id) : { x: 0, y: 0 };
+          return {
+            id: p.id,
+            x: p.x + shift.x,
+            y: p.y + shift.y,
+            r: dotRadius(videos.get(p.id)!.durationSeconds),
+            lane: lanes.get(p.id) ?? 'none',
+          };
+        })
       : [];
     byId = new Map(dots.map((d) => [d.id, d]));
-    // Terrain shows how dense a topic is, which means nothing for unrelated videos.
-    terrain = layout
-      ? paintTerrain(layout, dots.filter((d) => !layout!.islands[layout!.points.get(d.id)!.island].area))
+    homes = new Map(dots.map((d) => [d.id, { x: d.x, y: d.y }]));
+    lines = layout ? constellationLines(layout) : [];
+    bridges = layout ? islandBridges(layout) : [];
+    rays = layout ? videosWithRays(layout, (id) => videos.get(id)!.durationSeconds || 0) : new Set();
+    // The nebula shows where a topic gathers, which means nothing for unrelated videos.
+    nebula = layout
+      ? paintNebula(layout, dots.filter((d) => !layout!.islands[layout!.points.get(d.id)!.island].area))
       : null;
     root.classList.toggle('has-map', Boolean(layout));
 
@@ -822,13 +1055,30 @@ export async function mountMap(root: HTMLElement, deps: MapDeps) {
     );
     renderChips();
     hideHover();
-    // Measure the overview with the side panel closed.
-    openIsland = null;
-    root.classList.remove('in-island');
-    if (dots.map((d) => d.id).join() === before) camera = view;
-    else fit();
-    showOverview();
-    if (previous && layout?.points.has(previous)) select(previous);
+    fit();
+    if (view && dots.map((d) => d.id).join() === before) camera = view;
+    sky = camera;
+    const stay = chosen ? (byId.has(chosen) ? chosen : null) : members.find((id) => byId.has(id));
+    if (stay && layout) {
+      // Stay in the constellation: only its content is new.
+      camera = inside;
+      openIsland = layout.points.get(stay)!.island;
+      fillThumbs(layout.islands[openIsland]);
+      if (chosen) {
+        dive(chosen, true);
+        if (held) {
+          const now = onScreen(chosen);
+          camera = { ...camera, x: camera.x + held.x - now.x, y: camera.y + held.y - now.y };
+          draw();
+        }
+      } else {
+        showIsland(openIsland, true);
+      }
+      if (focusedThumb) (chosen ? nodes.get(chosen) : canvas)?.focus({ preventScroll: true });
+    } else {
+      rest();
+      draw();
+    }
     idleNotice();
   };
 

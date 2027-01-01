@@ -191,6 +191,8 @@ The palette mirrors YouTube's dark-mode luminance steps while introducing discip
 ### Named Rules
 **The Zero-Blue Ground Rule.** Neutral backgrounds and elevated cards must stay strictly achromatic (`#0a0a0a` through `#272727`); never introduce slate, navy, or purple casts into structural surfaces.
 
+**The Map Nebula Exception.** The Watch Later map canvas (`src/map/`) is the only place where a background may carry colour: a faint nebula behind each island, tinted by the lane colours of its videos. The ground under it stays `#0a0a0a`, and the nebula must never hide the edge or the colour of a video. Panels, cards and every other page keep the Zero-Blue Ground Rule.
+
 **The Crimson Scarcity Rule.** Primary crimson (`#cc0000`) is reserved for decisive user commitments, active progress bars, and focus rings—never for passive badges, decorative borders, or static containers.
 
 ## Typography
